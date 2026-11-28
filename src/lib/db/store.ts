@@ -112,6 +112,25 @@ export async function getState(): Promise<DatabaseState> {
   return Object.fromEntries(entries) as unknown as DatabaseState;
 }
 
+const OPTIONAL_BAILEYS_MSG_COLUMNS = [
+  "provider",
+  "message_id",
+  "chat_id",
+  "message_timestamp",
+  "related_enquiry_id",
+  "related_job_id",
+  "related_rfq_id",
+  "related_approval_id",
+];
+
+function stripOptionalAdapterColumns(payload: Record<string, unknown>): Record<string, unknown> {
+  const copy = { ...payload };
+  for (const col of OPTIONAL_BAILEYS_MSG_COLUMNS) {
+    delete copy[col];
+  }
+  return copy;
+}
+
 export async function insertRow<T extends TableName>(
   table: T,
   row: DatabaseState[T][number]
@@ -125,12 +144,27 @@ export async function insertRow<T extends TableName>(
   }
 
   const supabase = createServiceSupabaseClient();
+  const payload = row as unknown as Record<string, unknown>;
   const { data, error } = await supabase
     .from(table as string)
-    .insert(row as unknown as Record<string, unknown>)
+    .insert(payload)
     .select()
     .single();
   if (error) {
+    // Graceful fallback if 0003_baileys_adapter.sql has not been applied to Supabase yet
+    if (
+      (table === "whatsapp_messages" || table === "whatsapp_connections") &&
+      /column .* does not exist|schema cache/i.test(error.message)
+    ) {
+      const retry = await supabase
+        .from(table as string)
+        .insert(stripOptionalAdapterColumns(payload))
+        .select()
+        .single();
+      if (!retry.error) {
+        return retry.data as unknown as DatabaseState[T][number];
+      }
+    }
     throw new Error(`Supabase insert failed for ${table}: ${error.message}`);
   }
   return data as unknown as DatabaseState[T][number];
@@ -180,10 +214,19 @@ export async function seedDatabase(): Promise<{ mode: "demo" | "supabase"; seede
   const supabase = createServiceSupabaseClient();
   const seed = createInitialSeedState();
 
+  // Clear existing demo-business rows in reverse dependency order so Reset Seed is always conflict-free
+  for (const table of [...ALL_TABLES].reverse()) {
+    const col = table === "businesses" ? "id" : "business_id";
+    const { error } = await supabase.from(table as string).delete().eq(col, DEMO_IDS.BUSINESS);
+    if (error) {
+      throw new Error(`Supabase cleanup failed on ${table}: ${error.message}`);
+    }
+  }
+
   for (const table of ALL_TABLES) {
     const rows = seed[table] as unknown as Array<Record<string, unknown>>;
     if (rows.length > 0) {
-      const { error } = await supabase.from(table as string).upsert(rows, { onConflict: "id" });
+      const { error } = await supabase.from(table as string).insert(rows);
       if (error) {
         throw new Error(`Supabase seed failed on ${table}: ${error.message}`);
       }

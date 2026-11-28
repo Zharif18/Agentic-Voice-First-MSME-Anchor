@@ -109,7 +109,11 @@ export function AppShell({
               WhatsApp
             </span>
             <span className="px-2 py-0.5 rounded bg-slate-800 text-emerald-300 font-medium">
-              {meta?.whatsappSimulationMode ? "Simulation" : waConnection?.status ?? "Live"}
+              {meta?.whatsappProvider === "baileys"
+                ? "Baileys (Test)"
+                : meta?.whatsappSimulationMode
+                ? "Simulation"
+                : waConnection?.status ?? "Meta Live"}
             </span>
           </div>
           <div className="flex items-center justify-between text-slate-400">
@@ -147,7 +151,11 @@ export function AppShell({
           <Factory className="w-5 h-5 text-emerald-400" />
           <span className="font-semibold text-sm">SME Anchor</span>
           <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">
-            {meta?.whatsappSimulationMode ? "WA Sim" : "WA Live"}
+            {meta?.whatsappProvider === "baileys"
+              ? "Baileys"
+              : meta?.whatsappSimulationMode
+              ? "WA Sim"
+              : "WA Live"}
           </span>
         </div>
         <div className="flex items-center gap-2">

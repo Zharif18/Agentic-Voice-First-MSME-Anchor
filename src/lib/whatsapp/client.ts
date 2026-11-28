@@ -1,35 +1,17 @@
 import crypto from "node:crypto";
 import { getConfig } from "@/lib/config";
-import { insertRow, newUuid } from "@/lib/db/store";
 import { WhatsAppMessage } from "@/lib/types/domain";
+import {
+  MetaCloudWhatsAppAdapter,
+  normalizePhone,
+  SendWhatsAppParams,
+  SimulationWhatsAppAdapter,
+  WhatsAppChannelAdapter,
+} from "@/lib/whatsapp/adapter";
+import { BaileysAdapter } from "@/lib/whatsapp/baileys-adapter";
 
-export interface InteractiveButton {
-  id: string;
-  title: string; // Max 20 chars per Meta spec
-}
-
-export interface SendWhatsAppParams {
-  businessId: string;
-  to: string;
-  role: "customer" | "owner" | "supplier";
-  body: string;
-  lastInboundAt?: string | null;
-  templateName?: string;
-  templateParams?: string[];
-  buttons?: InteractiveButton[];
-  relatedEntityType?: string;
-  relatedEntityId?: string;
-}
-
-export function normalizePhone(phone: string): string {
-  return phone.replace(/[^\d]/g, "");
-}
-
-export function isWithin24HourWindow(lastInboundAt?: string | null): boolean {
-  if (!lastInboundAt) return false;
-  const diffMs = Date.now() - new Date(lastInboundAt).getTime();
-  return diffMs >= 0 && diffMs <= 24 * 60 * 60 * 1000;
-}
+export type { InteractiveButton, SendWhatsAppParams, WhatsAppChannelAdapter } from "@/lib/whatsapp/adapter";
+export { isWithin24HourWindow, normalizePhone } from "@/lib/whatsapp/adapter";
 
 export function verifyWebhookChallenge(
   mode: string | null,
@@ -46,7 +28,6 @@ export function verifyWebhookChallenge(
 export function verifyMetaSignature(rawBody: string, signatureHeader: string | null): boolean {
   const cfg = getConfig();
   const secret = cfg.whatsapp.appSecret;
-  // If app secret is not configured in local simulation mode, allow explicit simulation requests
   if (!secret) {
     return cfg.whatsapp.simulationMode;
   }
@@ -61,122 +42,32 @@ export function verifyMetaSignature(rawBody: string, signatureHeader: string | n
   return crypto.timingSafeEqual(expectedBuf, actualBuf);
 }
 
-export async function sendWhatsAppMessage(params: SendWhatsAppParams): Promise<WhatsAppMessage> {
+/**
+ * Resolves the active WhatsAppChannelAdapter without leaking provider details
+ * into agents or database workflows.
+ * Defaults to SimulationWhatsAppAdapter for hackathon safety.
+ * Enforces BAILEYS_ENABLED=true kill switch before activating BaileysAdapter.
+ */
+export function getWhatsAppAdapter(): WhatsAppChannelAdapter {
   const cfg = getConfig();
-  const phone = normalizePhone(params.to);
-  const withinWindow = params.role === "customer" ? isWithin24HourWindow(params.lastInboundAt) : true;
-
-  // Outside the 24h customer-service window, Meta requires an approved template message
-  const useTemplate = Boolean(params.templateName) && (!withinWindow || params.role === "supplier");
-  const useInteractive = !useTemplate && Boolean(params.buttons && params.buttons.length > 0);
-
-  let payload: Record<string, unknown>;
-  let messageType: WhatsAppMessage["message_type"] = "text";
-
-  if (useTemplate && params.templateName) {
-    messageType = "template";
-    payload = {
-      messaging_product: "whatsapp",
-      to: phone,
-      type: "template",
-      template: {
-        name: params.templateName,
-        language: { code: "en" },
-        components: [
-          {
-            type: "body",
-            parameters: (params.templateParams ?? [params.body]).map((text) => ({
-              type: "text",
-              text: text.slice(0, 1000),
-            })),
-          },
-        ],
-      },
-    };
-  } else if (useInteractive && params.buttons) {
-    messageType = "interactive";
-    payload = {
-      messaging_product: "whatsapp",
-      recipient_type: "individual",
-      to: phone,
-      type: "interactive",
-      interactive: {
-        type: "button",
-        body: { text: params.body.slice(0, 1024) },
-        action: {
-          buttons: params.buttons.slice(0, 3).map((b) => ({
-            type: "reply",
-            reply: {
-              id: b.id,
-              title: b.title.slice(0, 20),
-            },
-          })),
-        },
-      },
-    };
-  } else {
-    messageType = "text";
-    payload = {
-      messaging_product: "whatsapp",
-      recipient_type: "individual",
-      to: phone,
-      type: "text",
-      text: { preview_url: true, body: params.body },
-    };
-  }
-
-  let status: WhatsAppMessage["status"] = "simulated";
-  let waMessageId = `wamid.sim.${Date.now()}.${Math.floor(Math.random() * 1000)}`;
-  let errorMessage: string | null = null;
-
-  if (!cfg.whatsapp.simulationMode && cfg.whatsapp.accessToken && cfg.whatsapp.phoneNumberId) {
-    try {
-      const url = `https://graph.facebook.com/${cfg.whatsapp.apiVersion}/${cfg.whatsapp.phoneNumberId}/messages`;
-      const resp = await fetch(url, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${cfg.whatsapp.accessToken}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(payload),
-      });
-      const json = (await resp.json()) as {
-        messages?: Array<{ id: string }>;
-        error?: { message: string };
-      };
-      if (resp.ok && json.messages?.[0]?.id) {
-        status = "sent";
-        waMessageId = json.messages[0].id;
-      } else {
-        status = "failed";
-        errorMessage = json.error?.message ?? `HTTP ${resp.status}`;
-      }
-    } catch (err) {
-      status = "failed";
-      errorMessage = err instanceof Error ? err.message : "Network error sending WhatsApp message";
+  if (cfg.whatsapp.provider === "baileys") {
+    if (!cfg.whatsapp.baileys.enabled) {
+      throw new Error(
+        "WHATSAPP_PROVIDER=baileys is blocked while BAILEYS_ENABLED=false. Switch to simulation or enable BAILEYS_ENABLED=true."
+      );
     }
+    return new BaileysAdapter();
   }
+  if (cfg.whatsapp.provider === "meta" && !cfg.whatsapp.simulationMode) {
+    return new MetaCloudWhatsAppAdapter();
+  }
+  return new SimulationWhatsAppAdapter();
+}
 
-  const record: WhatsAppMessage = {
-    id: newUuid(),
-    business_id: params.businessId,
-    direction: "outbound",
-    counterparty_phone: phone,
-    counterparty_role: params.role,
-    wa_message_id: waMessageId,
-    message_type: messageType,
-    body: params.body,
-    template_name: useTemplate ? params.templateName ?? null : null,
-    interactive_payload: useInteractive ? payload : null,
-    within_24h_window: withinWindow,
-    status,
-    error_message: errorMessage,
-    related_entity_type: params.relatedEntityType ?? null,
-    related_entity_id: params.relatedEntityId ?? null,
-    raw_payload: payload,
-    created_at: new Date().toISOString(),
-  };
-
-  await insertRow("whatsapp_messages", record);
-  return record;
+export async function sendWhatsAppMessage(params: SendWhatsAppParams): Promise<WhatsAppMessage> {
+  const adapter = getWhatsAppAdapter();
+  return adapter.sendMessage({
+    ...params,
+    to: normalizePhone(params.to),
+  });
 }

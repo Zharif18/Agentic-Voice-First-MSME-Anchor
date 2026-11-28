@@ -88,10 +88,14 @@ export default function OverviewPage() {
             <div>
               <div className="flex items-center gap-2">
                 <span className="font-semibold text-sm text-slate-900">
-                  WhatsApp Business Cloud API
+                  WhatsApp Channel ({meta?.whatsappProvider ?? "simulation"})
                 </span>
                 <span className="px-2 py-0.5 text-[11px] font-medium rounded-full bg-emerald-100 text-emerald-800">
-                  {meta?.whatsappSimulationMode ? "Simulation Mode Active" : "Connected Live"}
+                  {meta?.whatsappProvider === "baileys"
+                    ? "Baileys Local Test"
+                    : meta?.whatsappSimulationMode
+                    ? "Simulation Mode Active"
+                    : "Meta Cloud API Live"}
                 </span>
               </div>
               <div className="text-xs text-slate-500">

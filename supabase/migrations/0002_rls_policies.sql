@@ -5,7 +5,10 @@
 -- the Supabase Service Role key after verifying Meta HMAC / token expiry.
 -- ============================================================================
 
-create or replace function public.current_business_id()
+create schema if not exists private;
+grant usage on schema private to authenticated;
+
+create or replace function private.current_business_id()
 returns uuid
 language sql
 stable
@@ -14,10 +17,14 @@ set search_path = public
 as $$
   select business_id
   from public.users
-  where auth_user_id = auth.uid()
+  where auth.uid() is not null
+    and auth_user_id = (select auth.uid())
     and is_active = true
   limit 1;
 $$;
+
+revoke all on function private.current_business_id() from public, anon;
+grant execute on function private.current_business_id() to authenticated;
 
 -- Enable RLS on all 33 tables
 do $$
@@ -44,13 +51,13 @@ $$;
 drop policy if exists "business_select_own" on public.businesses;
 create policy "business_select_own" on public.businesses
   for select to authenticated
-  using (id = public.current_business_id());
+  using (id = private.current_business_id());
 
 drop policy if exists "business_update_own" on public.businesses;
 create policy "business_update_own" on public.businesses
   for update to authenticated
-  using (id = public.current_business_id())
-  with check (id = public.current_business_id());
+  using (id = private.current_business_id())
+  with check (id = private.current_business_id());
 
 -- All business_id-scoped tables: authenticated tenant isolation
 do $$
@@ -70,26 +77,28 @@ begin
   foreach tbl in array tenant_tables loop
     execute format('drop policy if exists "tenant_select_%I" on public.%I;', tbl, tbl);
     execute format(
-      'create policy "tenant_select_%I" on public.%I for select to authenticated using (business_id = public.current_business_id());',
+      'create policy "tenant_select_%I" on public.%I for select to authenticated using (business_id = private.current_business_id());',
       tbl, tbl
     );
 
     execute format('drop policy if exists "tenant_insert_%I" on public.%I;', tbl, tbl);
     execute format(
-      'create policy "tenant_insert_%I" on public.%I for insert to authenticated with check (business_id = public.current_business_id());',
+      'create policy "tenant_insert_%I" on public.%I for insert to authenticated with check (business_id = private.current_business_id());',
       tbl, tbl
     );
 
     execute format('drop policy if exists "tenant_update_%I" on public.%I;', tbl, tbl);
     execute format(
-      'create policy "tenant_update_%I" on public.%I for update to authenticated using (business_id = public.current_business_id()) with check (business_id = public.current_business_id());',
+      'create policy "tenant_update_%I" on public.%I for update to authenticated using (business_id = private.current_business_id()) with check (business_id = private.current_business_id());',
       tbl, tbl
     );
   end loop;
 end;
 $$;
 
--- Storage bucket for sample photos, supplier quote PDFs, and invoices
+-- Storage buckets for sample photos, supplier quote PDFs, and invoices
 insert into storage.buckets (id, name, public)
-values ('sme-anchor-files', 'sme-anchor-files', false)
+values
+  ('SME-Anchor', 'SME-Anchor', false),
+  ('sme-anchor-files', 'sme-anchor-files', false)
 on conflict (id) do nothing;

@@ -26,6 +26,10 @@ export const DEMO_IDS = {
   QUOTE_C: "ddddddd1-dddd-4ddd-8ddd-ddddddddddd3",
   COMP: "eeeeeee1-eeee-4eee-8eee-eeeeeeeeeee1",
   PO: "fffffff1-ffff-4fff-8fff-fffffffffff1",
+  APPR_PR: "10000001-0000-4000-8000-000000000301",
+  APPR_RFQ: "10000001-0000-4000-8000-000000000401",
+  APPR_SUP: "10000001-0000-4000-8000-000000000402",
+  APPR_PO: "10000001-0000-4000-8000-000000000501",
 } as const;
 
 function addDaysIso(days: number): string {
@@ -241,7 +245,7 @@ export function createInitialSeedState(): DatabaseState {
     ],
     inventory_items: [
       {
-        id: "inv-ply-01",
+        id: "70000001-0000-4000-8000-000000000001",
         business_id: DEMO_IDS.BUSINESS,
         material_id: DEMO_IDS.MAT_PLY,
         on_hand_qty: 18,
@@ -250,7 +254,7 @@ export function createInitialSeedState(): DatabaseState {
         warehouse_location: "Rack A-1 (Timber Bay)",
       },
       {
-        id: "inv-lam-01",
+        id: "70000001-0000-4000-8000-000000000002",
         business_id: DEMO_IDS.BUSINESS,
         material_id: DEMO_IDS.MAT_LAM,
         on_hand_qty: 80,
@@ -259,7 +263,7 @@ export function createInitialSeedState(): DatabaseState {
         warehouse_location: "Rack B-3 (Laminate)",
       },
       {
-        id: "inv-hinge-01",
+        id: "70000001-0000-4000-8000-000000000003",
         business_id: DEMO_IDS.BUSINESS,
         material_id: DEMO_IDS.MAT_HINGE,
         on_hand_qty: 420,
@@ -270,7 +274,7 @@ export function createInitialSeedState(): DatabaseState {
     ],
     inventory_transactions: [
       {
-        id: "inv-tx-01",
+        id: "71000001-0000-4000-8000-000000000001",
         business_id: DEMO_IDS.BUSINESS,
         material_id: DEMO_IDS.MAT_PLY,
         job_id: DEMO_IDS.JOB,
@@ -367,7 +371,7 @@ export function createInitialSeedState(): DatabaseState {
     ],
     bom_items: [
       {
-        id: "bom-01",
+        id: "81000001-0000-4000-8000-000000000001",
         business_id: DEMO_IDS.BUSINESS,
         product_id: DEMO_IDS.PRODUCT_CONF,
         job_id: DEMO_IDS.JOB,
@@ -376,7 +380,7 @@ export function createInitialSeedState(): DatabaseState {
         wastage_pct: 6,
       },
       {
-        id: "bom-02",
+        id: "81000001-0000-4000-8000-000000000002",
         business_id: DEMO_IDS.BUSINESS,
         product_id: DEMO_IDS.PRODUCT_CONF,
         job_id: DEMO_IDS.JOB,
@@ -385,7 +389,7 @@ export function createInitialSeedState(): DatabaseState {
         wastage_pct: 5,
       },
       {
-        id: "bom-03",
+        id: "81000001-0000-4000-8000-000000000003",
         business_id: DEMO_IDS.BUSINESS,
         product_id: DEMO_IDS.PRODUCT_CONF,
         job_id: DEMO_IDS.JOB,
@@ -396,7 +400,7 @@ export function createInitialSeedState(): DatabaseState {
     ],
     job_materials: [
       {
-        id: "jm-01",
+        id: "82000001-0000-4000-8000-000000000001",
         business_id: DEMO_IDS.BUSINESS,
         job_id: DEMO_IDS.JOB,
         material_id: DEMO_IDS.MAT_PLY,
@@ -407,7 +411,7 @@ export function createInitialSeedState(): DatabaseState {
         status: "shortage",
       },
       {
-        id: "jm-02",
+        id: "82000001-0000-4000-8000-000000000002",
         business_id: DEMO_IDS.BUSINESS,
         job_id: DEMO_IDS.JOB,
         material_id: DEMO_IDS.MAT_LAM,
@@ -418,7 +422,7 @@ export function createInitialSeedState(): DatabaseState {
         status: "sufficient",
       },
       {
-        id: "jm-03",
+        id: "82000001-0000-4000-8000-000000000003",
         business_id: DEMO_IDS.BUSINESS,
         job_id: DEMO_IDS.JOB,
         material_id: DEMO_IDS.MAT_HINGE,
@@ -444,7 +448,7 @@ export function createInitialSeedState(): DatabaseState {
     ],
     purchase_requisition_items: [
       {
-        id: "pri-01",
+        id: "83000001-0000-4000-8000-000000000001",
         business_id: DEMO_IDS.BUSINESS,
         pr_id: DEMO_IDS.PR,
         material_id: DEMO_IDS.MAT_PLY,
@@ -641,7 +645,7 @@ export function createInitialSeedState(): DatabaseState {
     ],
     supplier_scores: [
       {
-        id: "sc-c",
+        id: "91000001-0000-4000-8000-000000000003",
         business_id: DEMO_IDS.BUSINESS,
         comparison_id: DEMO_IDS.COMP,
         supplier_id: DEMO_IDS.SUPPLIER_C,
@@ -657,7 +661,7 @@ export function createInitialSeedState(): DatabaseState {
         rationale: "Lowest landed cost, 3-day delivery, closest (14 km), 30-day credit",
       },
       {
-        id: "sc-a",
+        id: "91000001-0000-4000-8000-000000000001",
         business_id: DEMO_IDS.BUSINESS,
         comparison_id: DEMO_IDS.COMP,
         supplier_id: DEMO_IDS.SUPPLIER_A,
@@ -673,7 +677,7 @@ export function createInitialSeedState(): DatabaseState {
         rationale: "Reliable Pune backup, 6-day delivery",
       },
       {
-        id: "sc-b",
+        id: "91000001-0000-4000-8000-000000000002",
         business_id: DEMO_IDS.BUSINESS,
         comparison_id: DEMO_IDS.COMP,
         supplier_id: DEMO_IDS.SUPPLIER_B,
@@ -691,7 +695,7 @@ export function createInitialSeedState(): DatabaseState {
     ],
     approvals: [
       {
-        id: "appr-pr-301",
+        id: DEMO_IDS.APPR_PR,
         business_id: DEMO_IDS.BUSINESS,
         job_id: DEMO_IDS.JOB,
         approval_type: "purchase_requisition",
@@ -706,7 +710,7 @@ export function createInitialSeedState(): DatabaseState {
         created_at: hoursAgoIso(4),
       },
       {
-        id: "appr-rfq-401",
+        id: DEMO_IDS.APPR_RFQ,
         business_id: DEMO_IDS.BUSINESS,
         job_id: DEMO_IDS.JOB,
         approval_type: "rfq_send",
@@ -721,7 +725,7 @@ export function createInitialSeedState(): DatabaseState {
         created_at: hoursAgoIso(3),
       },
       {
-        id: "appr-sup-401",
+        id: DEMO_IDS.APPR_SUP,
         business_id: DEMO_IDS.BUSINESS,
         job_id: DEMO_IDS.JOB,
         approval_type: "supplier_selection",
@@ -740,7 +744,7 @@ export function createInitialSeedState(): DatabaseState {
         created_at: hoursAgoIso(1),
       },
       {
-        id: "appr-po-501",
+        id: DEMO_IDS.APPR_PO,
         business_id: DEMO_IDS.BUSINESS,
         job_id: DEMO_IDS.JOB,
         approval_type: "purchase_order",
@@ -776,7 +780,7 @@ export function createInitialSeedState(): DatabaseState {
     ],
     purchase_order_items: [
       {
-        id: "poi-01",
+        id: "92000001-0000-4000-8000-000000000001",
         business_id: DEMO_IDS.BUSINESS,
         po_id: DEMO_IDS.PO,
         material_id: DEMO_IDS.MAT_PLY,
@@ -793,7 +797,7 @@ export function createInitialSeedState(): DatabaseState {
     payments: [],
     supplier_performance_events: [
       {
-        id: "spe-01",
+        id: "93000001-0000-4000-8000-000000000001",
         business_id: DEMO_IDS.BUSINESS,
         supplier_id: DEMO_IDS.SUPPLIER_C,
         event_type: "on_time_delivery",
@@ -804,7 +808,7 @@ export function createInitialSeedState(): DatabaseState {
     ],
     follow_ups: [
       {
-        id: "fu-01",
+        id: "94000001-0000-4000-8000-000000000001",
         business_id: DEMO_IDS.BUSINESS,
         entity_type: "enquiry",
         entity_id: DEMO_IDS.ENQUIRY,
@@ -821,7 +825,7 @@ export function createInitialSeedState(): DatabaseState {
     ],
     whatsapp_messages: [
       {
-        id: "wam-01",
+        id: "95000001-0000-4000-8000-000000000001",
         business_id: DEMO_IDS.BUSINESS,
         direction: "inbound",
         counterparty_phone: "919811223344",
@@ -836,7 +840,7 @@ export function createInitialSeedState(): DatabaseState {
         created_at: hoursAgoIso(2),
       },
       {
-        id: "wam-02",
+        id: "95000001-0000-4000-8000-000000000002",
         business_id: DEMO_IDS.BUSINESS,
         direction: "outbound",
         counterparty_phone: "919811223344",
@@ -853,7 +857,7 @@ export function createInitialSeedState(): DatabaseState {
     ],
     audit_events: [
       {
-        id: "aud-01",
+        id: "96000001-0000-4000-8000-000000000001",
         business_id: DEMO_IDS.BUSINESS,
         job_id: DEMO_IDS.JOB,
         actor_type: "owner",
@@ -867,7 +871,7 @@ export function createInitialSeedState(): DatabaseState {
         created_at: hoursAgoIso(6),
       },
       {
-        id: "aud-02",
+        id: "96000001-0000-4000-8000-000000000002",
         business_id: DEMO_IDS.BUSINESS,
         job_id: DEMO_IDS.JOB,
         actor_type: "inventory_agent",
@@ -881,7 +885,7 @@ export function createInitialSeedState(): DatabaseState {
         created_at: hoursAgoIso(4),
       },
       {
-        id: "aud-03",
+        id: "96000001-0000-4000-8000-000000000003",
         business_id: DEMO_IDS.BUSINESS,
         job_id: DEMO_IDS.JOB,
         actor_type: "procurement_agent",

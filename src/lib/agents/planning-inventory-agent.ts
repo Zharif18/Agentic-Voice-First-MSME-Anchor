@@ -47,6 +47,9 @@ export async function confirmOrderAndPlanJob(params: {
   // Prevent duplicate job for same enquiry
   const existingJob = state.jobs.find((j) => j.enquiry_id === enquiry.id);
   if (existingJob) {
+    if (enquiry.status !== "order_confirmed") {
+      await updateRow("enquiries", enquiry.id, { status: "order_confirmed" });
+    }
     const existingMaterials = state.job_materials.filter((jm) => jm.job_id === existingJob.id);
     const existingBom = state.bom_items.filter((b) => b.job_id === existingJob.id);
     const existingPr = state.purchase_requisitions.find((p) => p.job_id === existingJob.id);

@@ -71,11 +71,12 @@ export default function AuditPage() {
                         {m.direction.toUpperCase()} • {m.counterparty_role} (+{m.counterparty_phone})
                       </span>
                       <span className="px-2 py-0.5 rounded bg-slate-100 font-mono text-[10px]">
-                        {m.message_type} • {m.status}
+                        {m.provider ?? "simulation"} • {m.message_type} • {m.status}
                       </span>
                     </div>
                     <div className="text-slate-700">{m.body}</div>
                     <div className="text-[11px] text-slate-400">
+                      ID: {m.message_id ?? m.wa_message_id ?? "—"} • Chat: {m.chat_id ?? `${m.counterparty_phone}@s.whatsapp.net`} •{" "}
                       24h window: {m.within_24h_window ? "Yes (free-form)" : "No (template)"} •{" "}
                       {formatTimeAgo(m.created_at)}
                     </div>

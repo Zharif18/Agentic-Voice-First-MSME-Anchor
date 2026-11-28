@@ -530,13 +530,19 @@ export interface FollowUp {
   created_at: string;
 }
 
+export type WhatsAppProvider = "simulation" | "meta" | "baileys";
+
 export interface WhatsAppMessage {
   id: string;
   business_id: string;
+  provider?: WhatsAppProvider;
   direction: "inbound" | "outbound";
   counterparty_phone: string;
   counterparty_role: "customer" | "owner" | "supplier";
   wa_message_id?: string | null;
+  message_id?: string | null;
+  chat_id?: string | null;
+  message_timestamp?: string | null;
   message_type: "text" | "template" | "interactive" | "image" | "document";
   body: string;
   template_name?: string | null;
@@ -546,6 +552,10 @@ export interface WhatsAppMessage {
   error_message?: string | null;
   related_entity_type?: string | null;
   related_entity_id?: string | null;
+  related_enquiry_id?: string | null;
+  related_job_id?: string | null;
+  related_rfq_id?: string | null;
+  related_approval_id?: string | null;
   raw_payload?: Record<string, unknown> | null;
   created_at: string;
 }

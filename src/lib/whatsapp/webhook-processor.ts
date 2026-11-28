@@ -1,7 +1,9 @@
-import { processApprovalDecision, OwnerDecision } from "@/lib/agents/approval-agent";
-import { runSalesAgent } from "@/lib/agents/sales-agent";
-import { getActiveBusinessId, getState, updateRow } from "@/lib/db/store";
-import { normalizePhone, sendWhatsAppMessage } from "@/lib/whatsapp/client";
+import { getState, updateRow } from "@/lib/db/store";
+import { normalizePhone } from "@/lib/whatsapp/client";
+import {
+  handleInboundWhatsAppMessage,
+  handleWhatsAppStatusUpdate,
+} from "@/lib/whatsapp/inbound-handler";
 
 export interface MetaWebhookPayload {
   object?: string;
@@ -18,6 +20,8 @@ export interface MetaWebhookPayload {
           timestamp?: string;
           type?: string;
           text?: { body?: string };
+          image?: { caption?: string };
+          document?: { caption?: string; filename?: string };
           interactive?: {
             type?: string;
             button_reply?: { id?: string; title?: string };
@@ -40,7 +44,6 @@ export async function processMetaWebhookPayload(payload: MetaWebhookPayload): Pr
   processedApprovals: number;
 }> {
   const state = await getState();
-  const businessId = await getActiveBusinessId();
   const conn = state.whatsapp_connections[0];
   if (conn) {
     await updateRow("whatsapp_connections", conn.id, {
@@ -58,21 +61,17 @@ export async function processMetaWebhookPayload(payload: MetaWebhookPayload): Pr
       const value = change.value;
       if (!value) continue;
 
-      // 1. Delivery / Read / Failed status updates
       for (const st of value.statuses ?? []) {
         if (!st.id || !st.status) continue;
-        const freshState = await getState();
-        const msg = freshState.whatsapp_messages.find((m) => m.wa_message_id === st.id);
-        if (msg) {
-          await updateRow("whatsapp_messages", msg.id, {
-            status: st.status,
-            error_message: st.errors?.[0]?.message ?? st.errors?.[0]?.title ?? null,
-          });
-        }
+        await handleWhatsAppStatusUpdate({
+          provider: "meta",
+          messageId: st.id,
+          status: st.status,
+          errorMessage: st.errors?.[0]?.message ?? st.errors?.[0]?.title ?? null,
+        });
         processedStatuses += 1;
       }
 
-      // 2. Inbound messages (customer enquiries or owner interactive button clicks)
       const contactMap = new Map(
         (value.contacts ?? []).map((c) => [normalizePhone(c.wa_id ?? ""), c.profile?.name])
       );
@@ -81,47 +80,39 @@ export async function processMetaWebhookPayload(payload: MetaWebhookPayload): Pr
         const fromPhone = normalizePhone(msg.from ?? "");
         if (!fromPhone) continue;
 
-        // Deduplicate by wa_message_id
-        if (msg.id) {
-          const freshState = await getState();
-          const alreadySeen = freshState.whatsapp_messages.some((m) => m.wa_message_id === msg.id);
-          if (alreadySeen) continue;
-        }
+        const messageId = msg.id ?? `wamid.meta.in.${Date.now()}`;
+        const timestampIso = msg.timestamp
+          ? new Date(Number(msg.timestamp) * 1000).toISOString()
+          : new Date().toISOString();
 
-        const buttonId = msg.interactive?.button_reply?.id;
-        if (buttonId && /^(APPROVE|REVISE|REJECT):/.test(buttonId)) {
-          const [actionRaw, approvalId] = buttonId.split(":");
-          const decision = actionRaw.toLowerCase() as OwnerDecision;
-          const result = await processApprovalDecision({
-            approvalId,
-            decision,
-            channel: "whatsapp",
-            notes: `Triggered via WhatsApp interactive button (${msg.interactive?.button_reply?.title ?? actionRaw})`,
-          });
+        const result = await handleInboundWhatsAppMessage({
+          provider: "meta",
+          messageId,
+          chatId: `${fromPhone}@s.whatsapp.net`,
+          fromPhone,
+          senderName: contactMap.get(fromPhone),
+          timestampIso,
+          messageType: msg.interactive?.button_reply
+            ? "interactive"
+            : msg.image
+            ? "image"
+            : msg.document
+            ? "document"
+            : "text",
+          textBody:
+            msg.text?.body ??
+            msg.image?.caption ??
+            msg.document?.caption ??
+            (msg.document?.filename ? `[Document: ${msg.document.filename}]` : undefined),
+          buttonReplyId: msg.interactive?.button_reply?.id,
+          buttonReplyTitle: msg.interactive?.button_reply?.title,
+          rawPayload: msg as unknown as Record<string, unknown>,
+        });
 
-          await sendWhatsAppMessage({
-            businessId,
-            to: fromPhone,
-            role: "owner",
-            body: `Approval recorded (${result.approval.status}): ${result.sideEffectSummary}`,
-            relatedEntityType: "approvals",
-            relatedEntityId: approvalId,
-          });
+        if (result.handledAs === "approval") {
           processedApprovals += 1;
           processedMessages += 1;
-          continue;
-        }
-
-        const textBody = msg.text?.body?.trim();
-        if (textBody) {
-          await runSalesAgent({
-            businessId,
-            fromPhone,
-            senderName: contactMap.get(fromPhone),
-            body: textBody,
-            waMessageId: msg.id,
-            rawPayload: msg as unknown as Record<string, unknown>,
-          });
+        } else if (result.handledAs === "sales_enquiry") {
           processedMessages += 1;
         }
       }

@@ -2,7 +2,7 @@ import { getConfig } from "@/lib/config";
 import { getState, insertRow, newUuid, updateRow } from "@/lib/db/store";
 import { recordAuditEvent } from "@/lib/domain/audit";
 import { extractSalesExtractionWithWrapper } from "@/lib/agents/sales-helper";
-import { Approval, Customer, Enquiry, FollowUp, WhatsAppMessage } from "@/lib/types/domain";
+import { Approval, Customer, Enquiry, FollowUp, WhatsAppMessage, WhatsAppProvider } from "@/lib/types/domain";
 import { normalizePhone, sendWhatsAppMessage } from "@/lib/whatsapp/client";
 
 export interface InboundCustomerMessageInput {
@@ -11,6 +11,10 @@ export interface InboundCustomerMessageInput {
   senderName?: string;
   body: string;
   waMessageId?: string;
+  provider?: WhatsAppProvider;
+  chatId?: string;
+  messageTimestamp?: string;
+  messageType?: "text" | "image" | "document";
   rawPayload?: Record<string, unknown>;
 }
 
@@ -57,19 +61,24 @@ export async function runSalesAgent(input: InboundCustomerMessageInput): Promise
   }
 
   // 2. Store inbound WhatsApp message
+  const msgId = input.waMessageId ?? `wamid.in.${Date.now()}`;
   const inboundMessage: WhatsAppMessage = {
     id: newUuid(),
     business_id: input.businessId,
+    provider: input.provider ?? cfg.whatsapp.provider,
     direction: "inbound",
     counterparty_phone: phone,
     counterparty_role: "customer",
-    wa_message_id: input.waMessageId ?? `wamid.in.${Date.now()}`,
-    message_type: "text",
+    wa_message_id: msgId,
+    message_id: msgId,
+    chat_id: input.chatId ?? `${phone}@s.whatsapp.net`,
+    message_timestamp: input.messageTimestamp ?? nowIso,
+    message_type: input.messageType ?? "text",
     body: input.body,
     within_24h_window: true,
     status: "received",
     raw_payload: input.rawPayload ?? null,
-    created_at: nowIso,
+    created_at: input.messageTimestamp ?? nowIso,
   };
   await insertRow("whatsapp_messages", inboundMessage);
 

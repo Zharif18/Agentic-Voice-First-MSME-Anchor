@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import {
   GoodsReceiptItem,
   Invoice,
@@ -145,7 +146,7 @@ export function scoreAndRankSuppliers(
     if (row.reliability_score >= 90) reasons.push(`${row.reliability_score}% reliability`);
 
     return {
-      id: `score-${row.quotation_id}`,
+      id: crypto.randomUUID(),
       business_id: businessId,
       comparison_id: comparisonId,
       supplier_id: row.supplier_id,

@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { AppShell } from "@/components/AppShell";
+import { BaileysPanel } from "@/components/BaileysPanel";
 import { formatInr, formatTimeAgo, useAnchorState } from "@/components/useAnchorState";
 import { CheckCircle2, Image as ImageIcon, MessageSquare, Send, Sparkles } from "lucide-react";
 
@@ -14,14 +15,23 @@ const SAMPLE_PROMPTS = [
 
 export default function InboxPage() {
   const { state, meta, refresh } = useAnchorState();
-  const [phone, setPhone] = useState("919811223344");
-  const [senderName, setSenderName] = useState("Rohan Mehta");
+  const [phone, setPhone] = useState("919025013913");
+  const [senderName, setSenderName] = useState("Shyamalan T");
   const [messageText, setMessageText] = useState("");
   const [sending, setSending] = useState(false);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const pendingApprovals = state?.approvals.filter((a) => a.status === "pending") ?? [];
+
+  // Auto-sync inbound/outbound WhatsApp stream every 5s when Baileys is active
+  useEffect(() => {
+    if (meta?.whatsappProvider !== "baileys") return;
+    const id = setInterval(() => {
+      refresh();
+    }, 5000);
+    return () => clearInterval(id);
+  }, [meta?.whatsappProvider, refresh]);
 
   async function handleSendCustomerMessage(e: React.FormEvent) {
     e.preventDefault();
@@ -99,6 +109,8 @@ export default function InboxPage() {
             </button>
           </div>
         )}
+
+        <BaileysPanel onActivity={refresh} />
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* Left: Enquiries List */}

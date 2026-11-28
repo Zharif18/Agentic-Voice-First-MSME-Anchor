@@ -103,7 +103,7 @@ describe("4. Approval Idempotency & Owner Gate", () => {
     const poCountBefore = stateBefore.purchase_orders.length;
 
     const first = await processApprovalDecision({
-      approvalId: "appr-sup-401",
+      approvalId: DEMO_IDS.APPR_SUP,
       decision: "approve",
       channel: "dashboard",
     });
@@ -111,7 +111,7 @@ describe("4. Approval Idempotency & Owner Gate", () => {
     expect(first.approval.status).toBe("approved");
 
     const second = await processApprovalDecision({
-      approvalId: "appr-sup-401",
+      approvalId: DEMO_IDS.APPR_SUP,
       decision: "approve",
       channel: "whatsapp",
     });
@@ -124,7 +124,7 @@ describe("4. Approval Idempotency & Owner Gate", () => {
 
   it("blocks RFQ dispatch when owner rejects rfq_send approval", async () => {
     const res = await processApprovalDecision({
-      approvalId: "appr-rfq-401",
+      approvalId: DEMO_IDS.APPR_RFQ,
       decision: "reject",
       channel: "dashboard",
       notes: "Need one more supplier quote",
@@ -177,7 +177,7 @@ describe("5. WhatsApp Webhook Verification & Processing", () => {
                     type: "interactive",
                     interactive: {
                       type: "button_reply",
-                      button_reply: { id: "APPROVE:appr-po-501", title: "Approve" },
+                      button_reply: { id: `APPROVE:${DEMO_IDS.APPR_PO}`, title: "Approve" },
                     },
                   },
                 ],

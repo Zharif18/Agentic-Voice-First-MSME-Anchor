@@ -20,8 +20,18 @@ export function getConfig() {
     Boolean(waAccessToken) &&
     !waAccessToken.includes("your-meta");
 
-  const waSimulationMode =
-    process.env.WHATSAPP_SIMULATION_MODE === "true" || !hasLiveWhatsApp;
+  const rawProvider = (process.env.WHATSAPP_PROVIDER ?? "").toLowerCase();
+  const baileysEnabled = process.env.BAILEYS_ENABLED === "true";
+
+  const whatsappProvider: "simulation" | "meta" | "baileys" =
+    rawProvider === "baileys"
+      ? "baileys"
+      : rawProvider === "meta" ||
+        (!rawProvider && process.env.WHATSAPP_SIMULATION_MODE !== "true" && hasLiveWhatsApp)
+      ? "meta"
+      : "simulation";
+
+  const waSimulationMode = whatsappProvider === "simulation";
 
   return {
     appUrl: process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000",
@@ -32,6 +42,7 @@ export function getConfig() {
     supabaseServiceRoleKey,
     supabaseStorageBucket: process.env.SUPABASE_STORAGE_BUCKET ?? "sme-anchor-files",
     whatsapp: {
+      provider: whatsappProvider,
       apiVersion: process.env.WHATSAPP_API_VERSION ?? "v21.0",
       phoneNumberId: waPhoneNumberId || "100000000000001",
       wabaId: process.env.WHATSAPP_BUSINESS_ACCOUNT_ID ?? "200000000000001",
@@ -44,6 +55,21 @@ export function getConfig() {
         followup: process.env.WHATSAPP_TEMPLATE_FOLLOWUP ?? "sme_followup_reminder",
         rfq: process.env.WHATSAPP_TEMPLATE_RFQ ?? "sme_supplier_rfq",
         ownerAlert: process.env.WHATSAPP_TEMPLATE_OWNER_ALERT ?? "sme_owner_approval_alert",
+      },
+      baileys: {
+        enabled: baileysEnabled,
+        sessionName: process.env.BAILEYS_SESSION_NAME || "sme-anchor-test",
+        ownerNumber: (process.env.BAILEYS_OWNER_NUMBER ?? "").replace(/[^\d]/g, ""),
+        maxOutboundPerHour: Math.max(1, parseInt(process.env.BAILEYS_MAX_OUTBOUND_PER_HOUR ?? "10", 10) || 10),
+        maxOutboundPerRecipientPerDay: Math.max(
+          1,
+          parseInt(process.env.BAILEYS_MAX_OUTBOUND_PER_RECIPIENT_PER_DAY ?? "3", 10) || 3
+        ),
+        sessionSecret:
+          process.env.BAILEYS_SESSION_SECRET ||
+          supabaseServiceRoleKey ||
+          process.env.WHATSAPP_VERIFY_TOKEN ||
+          "sme-anchor-local-dev-secret",
       },
     },
     llm: {

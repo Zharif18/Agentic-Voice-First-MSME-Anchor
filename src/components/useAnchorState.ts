@@ -6,7 +6,10 @@ import { DatabaseState, JobLifecycleState } from "@/lib/types/domain";
 export interface RuntimeMeta {
   demoMode: boolean;
   hasValidSupabase: boolean;
+  whatsappProvider?: "simulation" | "meta" | "baileys";
   whatsappSimulationMode: boolean;
+  baileysEnabled?: boolean;
+  baileysWarning?: string;
   llmProvider: string;
   llmModel: string;
   appUrl: string;
