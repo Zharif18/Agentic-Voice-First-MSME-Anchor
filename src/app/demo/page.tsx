@@ -4,7 +4,16 @@ import { useState } from "react";
 import Link from "next/link";
 import { AppShell } from "@/components/AppShell";
 import { useAnchorState } from "@/components/useAnchorState";
-import { CheckCircle2, PlayCircle, RefreshCw } from "lucide-react";
+import {
+  ArrowRight,
+  CheckCircle2,
+  ChevronRight,
+  Layers,
+  PlayCircle,
+  RefreshCw,
+  Sparkles,
+  Terminal,
+} from "lucide-react";
 
 const DEMO_STEPS = [
   "1. Customer sends a WhatsApp enquiry (30 Executive Workstations, Pune, 18 days)",
@@ -15,9 +24,9 @@ const DEMO_STEPS = [
   "6. Planning Agent creates Job / Work Order & 3-item BOM",
   "7. Inventory Agent detects 18mm BWR Plywood shortage & creates PR",
   "8. Owner approves the Purchase Requisition",
-  "9. Procurement Agent creates RFQ & selects 3 suppliers",
+  "9. Procurement Agent creates RFQ & selects verified suppliers",
   "10. Owner approves sending the RFQ",
-  "11. WhatsApp RFQs dispatched to 3 suppliers with secure links",
+  "11. WhatsApp RFQs dispatched to suppliers with secure links",
   "12. Supplier quotes submitted via mobile link / simulation mode",
   "13. Procurement Agent normalizes & ranks suppliers (Supplier C #1)",
   "14. Owner approves Supplier C (Precision Wood & Hardware Co.)",
@@ -93,7 +102,7 @@ export default function DemoRunnerPage() {
           body: JSON.stringify({ decision: "approve", channel: "dashboard" }),
         });
       }
-      pushLog("Owner approved PR -> RFQ drafted for 3 suppliers.", 8);
+      pushLog("Owner approved PR -> RFQ drafted for verified suppliers.", 8);
 
       // Steps 10-11: Owner approves RFQ send -> WhatsApp RFQs dispatched
       let st = await fetch("/api/state").then((r) => r.json());
@@ -109,11 +118,11 @@ export default function DemoRunnerPage() {
           body: JSON.stringify({ decision: "approve", channel: "whatsapp" }),
         });
       }
-      pushLog(`Owner approved ${rfq.rfq_number} -> WhatsApp RFQs dispatched to 3 suppliers.`, 10);
+      pushLog(`Owner approved ${rfq.rfq_number} -> WhatsApp RFQs dispatched to verified suppliers.`, 10);
 
-      // Steps 12-13: Simulate 3 supplier quotes -> Normalize & Rank
+      // Steps 12-13: Simulate supplier quotes -> Normalize & Rank
       await fetch(`/api/rfqs/${rfq.id}/simulate-quotes`, { method: "POST" });
-      pushLog("3 supplier quotes received, normalized & ranked (Supplier C #1).", 12);
+      pushLog("Supplier quotes received, normalized & ranked (Supplier C #1).", 12);
 
       // Steps 14-15: Owner approves Supplier C -> Draft PO created
       st = await fetch("/api/state").then((r) => r.json());
@@ -161,78 +170,103 @@ export default function DemoRunnerPage() {
       onResetDemo={refresh}
     >
       <div className="space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        {/* Header */}
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
           <div>
-            <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
-              <PlayCircle className="w-5 h-5 text-emerald-600" />
-              3-Minute End-to-End Demo Runner
-            </h1>
-            <p className="text-sm text-slate-600">
-              Executes the complete 17-step customer WhatsApp enquiry → BOM → Shortage → PR → RFQ → Supplier Ranking → PO flow.
+            <div className="flex items-center gap-2">
+              <span className="p-1.5 rounded-lg bg-emerald-100 text-emerald-800">
+                <PlayCircle className="w-5 h-5" />
+              </span>
+              <h1 className="text-xl font-bold text-slate-900">3-Minute Executive Demo Orchestrator</h1>
+            </div>
+            <p className="text-xs text-slate-600 mt-1">
+              Autonomous walkthrough executing the full 17-step manufacturing cycle: WhatsApp enquiry, BOM generation, inventory shortage, RFQ broadcast, quotation comparison, and PO dispatch.
             </p>
           </div>
+
           <div className="flex gap-2">
             <button
               disabled={running}
               onClick={runFullEndToEndDemo}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold disabled:opacity-50"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition shadow-card disabled:opacity-50"
             >
               {running ? <RefreshCw className="w-4 h-4 animate-spin" /> : <PlayCircle className="w-4 h-4" />}
-              {running ? "Running 17-Step Flow..." : "Run Full 17-Step Demo"}
+              {running ? "Executing 17-Step Cycle..." : "Run 17-Step Demo"}
             </button>
           </div>
         </div>
 
         {createdJobId && (
-          <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-between text-sm">
-            <span className="font-medium text-emerald-900">
-              End-to-end flow completed! Inspect the generated Job Timeline, BOM, Comparison & Audit Log.
-            </span>
+          <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-3 shadow-subtle animate-in fade-in">
+            <div className="flex items-center gap-2 text-xs font-medium text-emerald-950">
+              <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+              <span>Full lifecycle execution completed! Inspect the newly generated Job, BOM, and Purchase Order.</span>
+            </div>
             <Link
               href={`/jobs/${createdJobId}`}
-              className="px-3 py-1.5 rounded bg-emerald-600 text-white text-xs font-semibold"
+              className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm transition"
             >
-              View Generated Job →
+              Inspect Job Lifecycle <ChevronRight className="w-3.5 h-3.5" />
             </Link>
           </div>
         )}
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-2">
-            <h2 className="font-semibold text-sm text-slate-900 mb-2">17-Step Demo Checklist</h2>
-            {DEMO_STEPS.map((step, idx) => {
-              const done = idx <= completedIndex;
-              return (
-                <div
-                  key={idx}
-                  className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs ${
-                    done ? "bg-emerald-50 text-emerald-900 font-medium" : "bg-slate-50 text-slate-600"
-                  }`}
-                >
-                  <CheckCircle2
-                    className={`w-4 h-4 shrink-0 ${done ? "text-emerald-600" : "text-slate-300"}`}
-                  />
-                  <span>{step}</span>
-                </div>
-              );
-            })}
+          {/* Checklist */}
+          <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-3">
+            <h2 className="font-bold text-sm text-slate-900 mb-1 flex items-center justify-between">
+              <span>17-Step Manufacturing Pipeline</span>
+              <span className="text-xs font-normal text-slate-400">
+                {completedIndex >= 0 ? `${completedIndex + 1}/17 completed` : "Ready"}
+              </span>
+            </h2>
+
+            <div className="space-y-1.5">
+              {DEMO_STEPS.map((step, idx) => {
+                const done = idx <= completedIndex;
+                return (
+                  <div
+                    key={idx}
+                    className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs transition ${
+                      done
+                        ? "bg-emerald-50/80 text-emerald-950 font-medium border border-emerald-200/60"
+                        : "bg-slate-50/70 text-slate-600 border border-transparent"
+                    }`}
+                  >
+                    <CheckCircle2
+                      className={`w-4 h-4 shrink-0 ${done ? "text-emerald-600" : "text-slate-300"}`}
+                    />
+                    <span className="leading-snug">{step}</span>
+                  </div>
+                );
+              })}
+            </div>
           </div>
 
-          <div className="bg-slate-900 text-slate-100 rounded-xl p-4 space-y-3">
-            <h2 className="font-semibold text-sm text-emerald-400">Live Execution Trace</h2>
-            {log.length === 0 ? (
-              <div className="text-xs text-slate-400">
-                Click &ldquo;Run Full 17-Step Demo&rdquo; to execute every agent, approval gate, and WhatsApp dispatch step live against the API.
+          {/* Realtime Terminal Execution Trace */}
+          <div className="bg-slate-950 text-slate-100 rounded-xl border border-slate-800 p-5 shadow-elevated space-y-3 flex flex-col">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div className="flex items-center gap-2 text-xs font-mono font-bold text-emerald-400">
+                <Terminal className="w-4 h-4" />
+                <span>Live Execution Terminal</span>
               </div>
-            ) : (
-              <div className="space-y-2 font-mono text-xs">
-                {log.map((line, i) => (
-                  <div key={i} className="text-emerald-200">
-                    ✓ {line}
+              <span className="text-[10px] uppercase font-mono text-slate-400">Agentic Orchestrator</span>
+            </div>
+
+            <div className="flex-1 min-h-[360px] max-h-[600px] overflow-y-auto space-y-2 font-mono text-xs pr-1">
+              {log.length === 0 ? (
+                <div className="text-slate-500 text-xs py-12 text-center">
+                  Click &ldquo;Run 17-Step Demo&rdquo; above to execute every agent, inventory ATP check, RFQ broadcast, and WhatsApp dispatch step live against the database.
+                </div>
+              ) : (
+                log.map((line, i) => (
+                  <div key={i} className="text-emerald-300 flex items-start gap-2">
+                    <span className="text-emerald-500 font-bold shrink-0">&gt;</span>
+                    <span className="leading-relaxed">{line}</span>
                   </div>
-                ))}
-              </div>
-            )}
+                ))
+              )}
+            </div>
           </div>
         </div>
       </div>

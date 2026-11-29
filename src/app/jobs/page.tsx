@@ -1,14 +1,60 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { AppShell } from "@/components/AppShell";
 import { formatInr, formatShortDate, JOB_STATE_LABELS, useAnchorState } from "@/components/useAnchorState";
-import { JOB_LIFECYCLE_STATES } from "@/lib/types/domain";
-import { ArrowRight, ClipboardList } from "lucide-react";
+import { JOB_LIFECYCLE_STATES, JobLifecycleState } from "@/lib/types/domain";
+import {
+  AlertTriangle,
+  ArrowRight,
+  Boxes,
+  CheckCircle2,
+  ChevronRight,
+  Clock,
+  Filter,
+  Layers,
+  Search,
+  Truck,
+  Wrench,
+} from "lucide-react";
 
 export default function JobsPage() {
   const { state, meta, refresh } = useAnchorState();
+  const [selectedState, setSelectedState] = useState<string>("all");
+  const [searchQuery, setSearchQuery] = useState("");
+
   const pendingApprovals = state?.approvals.filter((a) => a.status === "pending") ?? [];
+  const jobs = state?.jobs ?? [];
+  const customers = state?.customers ?? [];
+  const jobMaterials = state?.job_materials ?? [];
+
+  // Filter jobs
+  const filteredJobs = jobs
+    .slice()
+    .reverse()
+    .filter((j) => {
+      if (selectedState !== "all" && j.status !== selectedState) return false;
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        const cust = customers.find((c) => c.id === j.customer_id);
+        return (
+          j.job_code.toLowerCase().includes(q) ||
+          j.title.toLowerCase().includes(q) ||
+          (cust?.name ?? "").toLowerCase().includes(q) ||
+          (cust?.company_name ?? "").toLowerCase().includes(q)
+        );
+      }
+      return true;
+    });
+
+  const activeJobsCount = jobs.filter((j) => j.status !== "completed" && j.status !== "cancelled").length;
+  const shortageJobsCount = jobs.filter((j) =>
+    jobMaterials.some((jm) => jm.job_id === j.id && jm.shortage_qty > 0)
+  ).length;
+  const totalWipValue = jobs
+    .filter((j) => j.status !== "completed" && j.status !== "cancelled")
+    .reduce((sum, j) => sum + (j.agreed_price_inr ?? 0), 0);
 
   return (
     <AppShell
@@ -18,92 +64,198 @@ export default function JobsPage() {
       onResetDemo={refresh}
     >
       <div className="space-y-6">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
-            <ClipboardList className="w-5 h-5 text-emerald-600" />
-            Job Board (22-State Manufacturing Lifecycle)
-          </h1>
-          <p className="text-sm text-slate-600">
-            Track confirmed orders from BOM & shortage detection through RFQ, PO, GRN, production, and dispatch.
-          </p>
+        {/* Page Header */}
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-white p-4 rounded-xl border border-slate-200">
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="p-1.5 rounded-lg bg-emerald-100 text-emerald-800">
+                <Layers className="w-5 h-5" />
+              </span>
+              <h1 className="text-xl font-bold text-slate-900">Production Jobs &amp; Lifecycle Board</h1>
+            </div>
+            <p className="text-xs text-slate-600 mt-1">
+              Autonomous manufacturing orchestrator: BOM generation, inventory reservation, shortage RFQ broadcast, and production floor tracking.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Link
+              href="/inbox"
+              className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-medium text-xs inline-flex items-center gap-1.5 shadow-sm transition"
+            >
+              Confirm New Inquiries
+              <ArrowRight className="w-3.5 h-3.5 text-emerald-400" />
+            </Link>
+          </div>
         </div>
 
-        {/* Lifecycle State Strip */}
-        <div className="bg-white rounded-xl border border-slate-200 p-3 overflow-x-auto">
-          <div className="flex items-center gap-1.5 min-w-max">
+        {/* Operational KPI Strip */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="p-3.5 rounded-xl bg-white border border-slate-200 shadow-subtle">
+            <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Active WIP Jobs</div>
+            <div className="mt-1 text-2xl font-bold text-slate-900 font-mono">{activeJobsCount}</div>
+            <div className="text-[11px] text-slate-500 mt-0.5">Under manufacturing pipeline</div>
+          </div>
+          <div className="p-3.5 rounded-xl bg-white border border-slate-200 shadow-subtle">
+            <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Total Pipeline Value</div>
+            <div className="mt-1 text-2xl font-bold text-emerald-700 font-mono">{formatInr(totalWipValue)}</div>
+            <div className="text-[11px] text-slate-500 mt-0.5">Committed factory revenue</div>
+          </div>
+          <div className="p-3.5 rounded-xl bg-white border border-slate-200 shadow-subtle">
+            <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Shortage Alerts</div>
+            <div className={`mt-1 text-2xl font-bold font-mono ${shortageJobsCount > 0 ? "text-amber-600" : "text-slate-900"}`}>
+              {shortageJobsCount}
+            </div>
+            <div className="text-[11px] text-slate-500 mt-0.5">Triggered RFQ broadcasts</div>
+          </div>
+          <div className="p-3.5 rounded-xl bg-white border border-slate-200 shadow-subtle">
+            <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Governance Approvals</div>
+            <div className={`mt-1 text-2xl font-bold font-mono ${pendingApprovals.length > 0 ? "text-blue-600" : "text-slate-900"}`}>
+              {pendingApprovals.length}
+            </div>
+            <div className="text-[11px] text-slate-500 mt-0.5">Pending owner sign-off</div>
+          </div>
+        </div>
+
+        {/* Filter bar & Search */}
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-white p-3 rounded-xl border border-slate-200">
+          <div className="relative flex-1 max-w-sm">
+            <Search className="w-3.5 h-3.5 absolute left-3 top-3 text-slate-400" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search by job code, customer, or product..."
+              className="w-full pl-9 pr-3 py-1.5 rounded-lg border border-slate-200 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-slate-900"
+            />
+          </div>
+
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
+            <button
+              onClick={() => setSelectedState("all")}
+              className={`px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition ${
+                selectedState === "all"
+                  ? "bg-slate-900 text-white"
+                  : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+              }`}
+            >
+              All Jobs ({jobs.length})
+            </button>
             {JOB_LIFECYCLE_STATES.map((st) => {
-              const count = state?.jobs.filter((j) => j.status === st).length ?? 0;
+              const count = jobs.filter((j) => j.status === st).length;
+              if (count === 0 && selectedState !== st) return null;
               return (
-                <span
+                <button
                   key={st}
-                  className={`px-2 py-1 rounded text-[11px] font-medium border ${
-                    count > 0
-                      ? "bg-emerald-600 text-white border-emerald-600"
-                      : "bg-slate-50 text-slate-500 border-slate-200"
+                  onClick={() => setSelectedState(st)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition ${
+                    selectedState === st
+                      ? "bg-slate-900 text-white"
+                      : "bg-slate-100 text-slate-600 hover:bg-slate-200"
                   }`}
                 >
-                  {JOB_STATE_LABELS[st]} {count > 0 ? `(${count})` : ""}
-                </span>
+                  {JOB_STATE_LABELS[st]} ({count})
+                </button>
               );
             })}
           </div>
         </div>
 
-        {/* Job Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {(state?.jobs ?? [])
-            .slice()
-            .reverse()
-            .map((job) => {
-              const customer = state?.customers.find((c) => c.id === job.customer_id);
-              const shortages =
-                state?.job_materials.filter((jm) => jm.job_id === job.id && jm.shortage_qty > 0) ??
-                [];
+        {/* Job Cards Matrix */}
+        <div className="space-y-3">
+          {filteredJobs.length === 0 ? (
+            <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-slate-500 text-xs">
+              No production jobs match the selected filters.
+            </div>
+          ) : (
+            filteredJobs.map((job) => {
+              const customer = customers.find((c) => c.id === job.customer_id);
+              const shortages = jobMaterials.filter((jm) => jm.job_id === job.id && jm.shortage_qty > 0);
+              const isShortage = shortages.length > 0;
+              const hasCompleted = job.status === "completed";
+
               return (
                 <div
                   key={job.id}
-                  className="bg-white rounded-xl border border-slate-200 p-4 space-y-3 flex flex-col justify-between"
+                  className="bg-white rounded-xl border border-slate-200 hover:border-slate-300 p-4 shadow-sm transition hover:shadow-subtle"
                 >
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="font-mono text-xs font-bold text-slate-700">
-                        {job.job_code}
-                      </span>
-                      <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-700">
-                        {JOB_STATE_LABELS[job.status]}
-                      </span>
-                    </div>
-                    <h2 className="font-semibold text-base text-slate-900">{job.title}</h2>
-                    <div className="text-xs text-slate-600">
-                      Customer: {customer?.name} ({customer?.company_name})
-                    </div>
-                    <div className="grid grid-cols-2 gap-2 text-xs bg-slate-50 p-2.5 rounded-lg">
-                      <div>Qty: {job.quantity} units</div>
-                      <div>Agreed: {formatInr(job.agreed_price_inr)}</div>
-                      <div>Target: {formatShortDate(job.target_delivery_date)}</div>
-                      <div>Location: {job.delivery_location ?? "Pune"}</div>
-                    </div>
-                    {shortages.length > 0 && (
-                      <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded px-2.5 py-1.5">
-                        Material Shortage: {shortages.map((s) => `${s.shortage_qty} units`).join(", ")}
+                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                    {/* Primary Left Details */}
+                    <div className="space-y-1.5 flex-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-xs font-bold text-slate-900 px-2 py-0.5 bg-slate-100 rounded border border-slate-200">
+                          {job.job_code}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
+                            hasCompleted
+                              ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                              : isShortage
+                              ? "bg-amber-50 text-amber-800 border-amber-200"
+                              : "bg-blue-50 text-blue-800 border-blue-200"
+                          }`}
+                        >
+                          {JOB_STATE_LABELS[job.status]}
+                        </span>
+                        <span className="text-slate-400 text-xs">•</span>
+                        <span className="text-xs text-slate-500">
+                          Target: <strong className="text-slate-700">{formatShortDate(job.target_delivery_date)}</strong>
+                        </span>
                       </div>
-                    )}
-                  </div>
 
-                  <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
-                    <span className="text-xs text-slate-500">
-                      {job.timeline.length} timeline events
-                    </span>
-                    <Link
-                      href={`/jobs/${job.id}`}
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:text-emerald-800"
-                    >
-                      Open Job Detail <ArrowRight className="w-3.5 h-3.5" />
-                    </Link>
+                      <h2 className="text-sm font-bold text-slate-900 truncate">
+                        {job.title}
+                      </h2>
+
+                      <div className="text-xs text-slate-600 flex flex-wrap items-center gap-x-4 gap-y-1">
+                        <span>
+                          Customer: <strong className="text-slate-900">{customer?.name ?? "Customer"}</strong> ({customer?.company_name ?? "Direct"})
+                        </span>
+                        <span>
+                          Quantity: <strong className="text-slate-900">{job.quantity} units</strong>
+                        </span>
+                        <span>
+                          Value: <strong className="text-emerald-700 font-mono">{formatInr(job.agreed_price_inr)}</strong>
+                        </span>
+                        <span>
+                          Dispatch: <strong className="text-slate-800">{job.delivery_location ?? "Pune Factory"}</strong>
+                        </span>
+                      </div>
+
+                      {isShortage && (
+                        <div className="p-2 rounded-lg bg-amber-50/80 border border-amber-200 text-amber-900 text-xs flex items-center gap-2 mt-2">
+                          <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                          <span>
+                            Raw Material Shortage:{" "}
+                            {shortages.map((s) => {
+                              const mat = state?.materials.find((m) => m.id === s.material_id);
+                              return `${mat?.name ?? "Material"} (${s.shortage_qty} ${mat?.unit ?? "units"})`;
+                            }).join(", ")}.
+                            Automated RFQ has been broadcasted to verified plywood vendors.
+                          </span>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Right Action Drilldown */}
+                    <div className="flex items-center gap-3 shrink-0 pt-2 lg:pt-0 border-t lg:border-t-0 border-slate-100">
+                      <div className="text-right hidden sm:block">
+                        <div className="text-[11px] text-slate-400">Events Logged</div>
+                        <div className="text-xs font-semibold text-slate-700">{job.timeline?.length ?? 0} milestones</div>
+                      </div>
+                      <Link
+                        href={`/jobs/${job.id}`}
+                        className="px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition shadow-sm"
+                      >
+                        Inspect BOM &amp; Stepper
+                        <ChevronRight className="w-3.5 h-3.5 text-emerald-400" />
+                      </Link>
+                    </div>
                   </div>
                 </div>
               );
-            })}
+            })
+          )}
         </div>
       </div>
     </AppShell>
