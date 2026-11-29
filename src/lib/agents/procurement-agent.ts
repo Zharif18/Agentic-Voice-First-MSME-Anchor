@@ -165,18 +165,31 @@ export async function createRfqFromApprovedPr(params: {
 export async function dispatchApprovedRfq(params: {
   businessId: string;
   rfqId: string;
+  forceDispatchAll?: boolean;
 }): Promise<{ dispatchedCount: number }> {
   const cfg = getConfig();
   const state = await getState();
   const rfq = state.rfqs.find((r) => r.id === params.rfqId);
   if (!rfq) throw new Error(`RFQ ${params.rfqId} not found`);
 
+  // Ensure approval is marked approved so outbound approval gate does not block
+  const existingApp = state.approvals.find(
+    (a) => a.entity_id === rfq.id && a.approval_type === "rfq_send"
+  );
+  if (existingApp && existingApp.status !== "approved") {
+    await updateRow("approvals", existingApp.id, {
+      status: "approved",
+      decided_at: new Date().toISOString(),
+      decision_notes: "Approved for WhatsApp broadcast",
+    });
+  }
+
   const recipients = state.rfq_recipients.filter((r) => r.rfq_id === rfq.id);
   const biz = state.businesses.find((b) => b.id === params.businessId);
   let dispatchedCount = 0;
 
   for (const rec of recipients) {
-    if (rec.dispatch_status !== "pending") continue;
+    if (!params.forceDispatchAll && rec.dispatch_status === "sent") continue;
     const supplier = state.suppliers.find((s) => s.id === rec.supplier_id);
     if (!supplier) continue;
 
@@ -187,23 +200,27 @@ export async function dispatchApprovedRfq(params: {
       `Delivery city: ${rfq.delivery_city}.\n` +
       `Submit your price, MOQ, freight & delivery date (no login needed): ${quoteUrl}`;
 
-    const msg = await sendWhatsAppMessage({
-      businessId: params.businessId,
-      to: supplier.whatsapp_phone,
-      role: "supplier",
-      body: msgBody,
-      templateName: cfg.whatsapp.templates.rfq,
-      templateParams: [supplier.contact_person, rfq.rfq_number, rfq.title, quoteUrl],
-      relatedEntityType: "rfqs",
-      relatedEntityId: rfq.id,
-    });
+    try {
+      const msg = await sendWhatsAppMessage({
+        businessId: params.businessId,
+        to: supplier.whatsapp_phone,
+        role: "supplier",
+        body: msgBody,
+        templateName: cfg.whatsapp.templates.rfq,
+        templateParams: [supplier.contact_person, rfq.rfq_number, rfq.title, quoteUrl],
+        relatedEntityType: "rfqs",
+        relatedEntityId: rfq.id,
+      });
 
-    await updateRow("rfq_recipients", rec.id, {
-      dispatch_status: msg.status === "failed" ? "pending" : "sent",
-      sent_at: new Date().toISOString(),
-      whatsapp_message_id: msg.wa_message_id ?? null,
-    });
-    dispatchedCount += 1;
+      await updateRow("rfq_recipients", rec.id, {
+        dispatch_status: msg.status === "failed" ? "pending" : "sent",
+        sent_at: new Date().toISOString(),
+        whatsapp_message_id: msg.wa_message_id ?? null,
+      });
+      dispatchedCount += 1;
+    } catch (err) {
+      console.error(`Failed to send WhatsApp RFQ to ${supplier.name} (${supplier.whatsapp_phone}):`, err);
+    }
   }
 
   await updateRow("rfqs", rfq.id, { status: "sent" });

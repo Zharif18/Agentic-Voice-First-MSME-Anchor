@@ -25,6 +25,7 @@ export default function ProcurementPage() {
   const { state, meta, refresh } = useAnchorState();
   const [selectedSupplierId, setSelectedSupplierId] = useState<string | null>(null);
   const [simulatingRfqId, setSimulatingRfqId] = useState<string | null>(null);
+  const [broadcastingRfqId, setBroadcastingRfqId] = useState<string | null>(null);
   const [issuingPoForQuoteId, setIssuingPoForQuoteId] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
 
@@ -47,6 +48,21 @@ export default function ProcurementPage() {
   const purchaseOrders = state?.purchase_orders ?? [];
   const messages = state?.whatsapp_messages ?? [];
   const pendingApprovals = state?.approvals.filter((a) => a.status === "pending") ?? [];
+
+  async function handleBroadcastRfq(rfqId: string) {
+    setBroadcastingRfqId(rfqId);
+    try {
+      const res = await fetch(`/api/rfqs/${rfqId}/broadcast`, { method: "POST" });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Failed to broadcast");
+      setMsg(json.message || "Broadcasted RFQ to suppliers via WhatsApp!");
+      await refresh();
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : "Error broadcasting RFQ");
+    } finally {
+      setBroadcastingRfqId(null);
+    }
+  }
 
   async function handleSimulateQuotes(rfqId: string) {
     setSimulatingRfqId(rfqId);
@@ -346,12 +362,22 @@ export default function ProcurementPage() {
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={broadcastingRfqId === rfq.id}
+                          onClick={() => handleBroadcastRfq(rfq.id)}
+                          className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs disabled:opacity-50 flex items-center gap-1.5 shadow-sm"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          {broadcastingRfqId === rfq.id ? "Sending WhatsApp..." : "Broadcast RFQ on WhatsApp"}
+                        </button>
+
                         <button
                           type="button"
                           disabled={simulatingRfqId === rfq.id}
                           onClick={() => handleSimulateQuotes(rfq.id)}
-                          className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs disabled:opacity-50 flex items-center gap-1.5"
+                          className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-semibold text-xs disabled:opacity-50 flex items-center gap-1.5"
                         >
                           <Sparkles className="w-3.5 h-3.5" />
                           {simulatingRfqId === rfq.id ? "Receiving Quotes..." : "Simulate Incoming Quotes"}
@@ -360,23 +386,42 @@ export default function ProcurementPage() {
                     </div>
 
                     {/* Mobile Link Pill for each supplier */}
-                    <div className="space-y-1">
+                    <div className="space-y-1.5">
                       <div className="text-[11px] font-medium text-slate-700">
-                        Supplier Mobile Quotation Links (Test directly without login):
+                        Supplier Recipients &amp; Mobile Quotation Portals:
                       </div>
                       <div className="flex flex-wrap gap-2">
                         {recipients.map((rec) => {
                           const sup = suppliers.find((s) => s.id === rec.supplier_id);
                           return (
-                            <Link
+                            <div
                               key={rec.id}
-                              href={`/quote/${rec.secure_token}`}
-                              target="_blank"
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-emerald-500 text-[11px] text-slate-700 font-medium"
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-[11px] text-slate-800 font-medium shadow-xs"
                             >
                               <span>{sup?.name ?? "Supplier"}</span>
-                              <ExternalLink className="w-3 h-3 text-slate-400" />
-                            </Link>
+                              <span className="text-slate-400 font-mono text-[10px]">
+                                (+{sup?.whatsapp_phone})
+                              </span>
+                              <span
+                                className={`px-1.5 py-0.2 rounded text-[9px] font-bold ${
+                                  rec.dispatch_status === "sent"
+                                    ? "bg-emerald-100 text-emerald-800"
+                                    : rec.dispatch_status === "quoted"
+                                    ? "bg-blue-100 text-blue-800"
+                                    : "bg-amber-100 text-amber-800"
+                                }`}
+                              >
+                                {rec.dispatch_status}
+                              </span>
+                              <Link
+                                href={`/quote/${rec.secure_token}`}
+                                target="_blank"
+                                className="text-emerald-700 hover:text-emerald-900 ml-1"
+                                title="Open Mobile Quote Form"
+                              >
+                                <ExternalLink className="w-3 h-3" />
+                              </Link>
+                            </div>
                           );
                         })}
                       </div>
