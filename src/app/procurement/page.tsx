@@ -1,29 +1,98 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { AppShell } from "@/components/AppShell";
-import { formatInr, formatShortDate, useAnchorState } from "@/components/useAnchorState";
-import { Award, ExternalLink, FileText, ShoppingCart, Sparkles } from "lucide-react";
+import { formatInr, formatShortDate, formatTimeAgo, useAnchorState } from "@/components/useAnchorState";
+import {
+  Award,
+  CheckCircle2,
+  Clock,
+  ExternalLink,
+  FileCheck,
+  FileText,
+  MessageCircle,
+  Phone,
+  RefreshCw,
+  Send,
+  ShoppingCart,
+  Sparkles,
+  Truck,
+  Users,
+} from "lucide-react";
 
 export default function ProcurementPage() {
   const { state, meta, refresh } = useAnchorState();
+  const [selectedSupplierId, setSelectedSupplierId] = useState<string | null>(null);
   const [simulatingRfqId, setSimulatingRfqId] = useState<string | null>(null);
+  const [issuingPoForQuoteId, setIssuingPoForQuoteId] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
 
+  // Auto-sync every 5s when Baileys is active so live supplier quotes appear immediately
+  useEffect(() => {
+    if (meta?.whatsappProvider !== "baileys") return;
+    const interval = setInterval(() => {
+      refresh();
+    }, 5000);
+    return () => clearInterval(interval);
+  }, [meta?.whatsappProvider, refresh]);
+
+  const suppliers = state?.suppliers ?? [];
+  const materials = state?.materials ?? [];
+  const rfqs = state?.rfqs ?? [];
+  const rfqRecipients = state?.rfq_recipients ?? [];
+  const quotations = state?.supplier_quotations ?? [];
+  const comparisons = state?.quotation_comparisons ?? [];
+  const scores = state?.supplier_scores ?? [];
+  const purchaseOrders = state?.purchase_orders ?? [];
+  const messages = state?.whatsapp_messages ?? [];
   const pendingApprovals = state?.approvals.filter((a) => a.status === "pending") ?? [];
 
-  async function simulateQuotes(rfqId: string) {
+  async function handleSimulateQuotes(rfqId: string) {
     setSimulatingRfqId(rfqId);
     try {
       const res = await fetch(`/api/rfqs/${rfqId}/simulate-quotes`, { method: "POST" });
       const json = await res.json();
-      setMsg(`Simulated ${json.submittedCount} supplier quotation(s) and ran comparison ranking.`);
+      if (!res.ok) throw new Error(json.error || "Failed to simulate");
+      setMsg(`Received ${json.submittedCount} supplier quotation(s) and calculated normalized comparison!`);
       await refresh();
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : "Error generating quotes");
     } finally {
       setSimulatingRfqId(null);
     }
   }
+
+  async function handleSelectSupplierAndIssuePo(rfqId: string, supplierId: string, quoteId: string) {
+    setIssuingPoForQuoteId(quoteId);
+    try {
+      const res = await fetch("/api/procurement/select-supplier-po", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rfqId, supplierId, quotationId: quoteId, autoDispatch: true }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Failed to issue PO");
+      setMsg(json.message || "Purchase order generated and sent!");
+      await refresh();
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : "Error issuing PO");
+    } finally {
+      setIssuingPoForQuoteId(null);
+    }
+  }
+
+  // Filter messages for supplier WhatsApp feed
+  const supplierPhones = new Set(suppliers.map((s) => s.whatsapp_phone.replace(/\D/g, "")));
+  const supplierMessages = messages.filter((m) => {
+    const counterDigits = (m.counterparty_phone ?? "").replace(/\D/g, "");
+    if (selectedSupplierId) {
+      const targetSup = suppliers.find((s) => s.id === selectedSupplierId);
+      const targetDigits = (targetSup?.whatsapp_phone ?? "").replace(/\D/g, "");
+      return counterDigits === targetDigits;
+    }
+    return supplierPhones.has(counterDigits);
+  });
 
   return (
     <AppShell
@@ -33,210 +102,447 @@ export default function ProcurementPage() {
       onResetDemo={refresh}
     >
       <div className="space-y-6">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
-            <ShoppingCart className="w-5 h-5 text-emerald-600" />
-            Procurement, RFQs & Quotation Comparison
-          </h1>
-          <p className="text-sm text-slate-600">
-            Track Purchase Requisitions, supplier WhatsApp RFQs, no-login mobile quote links, normalized landed cost comparisons, and Purchase Orders.
-          </p>
+        {/* Header */}
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-white p-4 rounded-xl border border-slate-200">
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="p-1.5 rounded-lg bg-emerald-100 text-emerald-800">
+                <ShoppingCart className="w-5 h-5" />
+              </span>
+              <h1 className="text-xl font-bold text-slate-900">Procurement &amp; Supplier Management</h1>
+            </div>
+            <p className="text-xs text-slate-600 mt-1">
+              Active RFQs, live supplier WhatsApp exchanges, quote comparison table, and instant Purchase Order generation.
+            </p>
+          </div>
+          <button
+            onClick={() => refresh()}
+            className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold flex items-center gap-1.5 text-slate-700 w-fit"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            Refresh Quotes
+          </button>
         </div>
 
+        {/* Global Feedback Banner */}
         {msg && (
-          <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 text-sm">
-            {msg}
+          <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-950 text-xs flex items-center justify-between">
+            <span className="flex items-center gap-2 font-medium">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              {msg}
+            </span>
+            <button onClick={() => setMsg(null)} className="underline hover:no-underline font-medium">
+              Dismiss
+            </button>
           </div>
         )}
 
-        {/* Purchase Requisitions */}
+        {/* SECTION 1: Suppliers Directory Table */}
         <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
-          <h2 className="font-semibold text-sm text-slate-900 flex items-center gap-2">
-            <FileText className="w-4 h-4 text-amber-600" />
-            Purchase Requisitions ({state?.purchase_requisitions.length ?? 0})
-          </h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {(state?.purchase_requisitions ?? []).map((pr) => (
-              <div key={pr.id} className="p-3 rounded-lg border border-slate-200 text-xs space-y-1">
-                <div className="flex items-center justify-between">
-                  <span className="font-mono font-bold">{pr.pr_number}</span>
-                  <span className="px-2 py-0.5 rounded bg-slate-100 font-medium">{pr.status}</span>
-                </div>
-                <div className="text-slate-700">{pr.justification}</div>
-                <div className="text-slate-500">
-                  Est. {formatInr(pr.estimated_total_inr)} • Required by{" "}
-                  {formatShortDate(pr.required_by_date)}
-                </div>
-              </div>
-            ))}
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="font-bold text-sm text-slate-900 flex items-center gap-2">
+                <Users className="w-4 h-4 text-emerald-600" />
+                Suppliers Directory ({suppliers.length})
+              </h2>
+              <p className="text-[11px] text-slate-500">
+                Registered vendors tagged by materials supplied and historical performance.
+              </p>
+            </div>
+            <span className="text-[10px] font-medium text-slate-500 bg-slate-100 px-2.5 py-1 rounded-full">
+              Click any supplier to filter WhatsApp logs
+            </span>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
+                <tr>
+                  <th className="p-3 w-48">Supplier Name</th>
+                  <th className="p-3 w-36">WhatsApp Number</th>
+                  <th className="p-3 min-w-[200px]">Materials Supplied</th>
+                  <th className="p-3 w-28 text-center">Orders Covered</th>
+                  <th className="p-3 w-28 text-center">Avg Lead Days</th>
+                  <th className="p-3 w-28 text-center">Reliability</th>
+                  <th className="p-3 text-right w-24">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {suppliers.map((sup) => {
+                  const isSelected = selectedSupplierId === sup.id;
+                  const suppliedMats = (sup.categories ?? []).map((code: string) => {
+                    const mat = materials.find((m) => m.code === code || m.category === code);
+                    return mat?.name || code;
+                  });
+
+                  return (
+                    <tr
+                      key={sup.id}
+                      onClick={() => setSelectedSupplierId(isSelected ? null : sup.id)}
+                      className={`hover:bg-slate-50 cursor-pointer transition ${
+                        isSelected ? "bg-emerald-50/60 font-medium" : ""
+                      }`}
+                    >
+                      <td className="p-3">
+                        <div className="font-semibold text-slate-900">{sup.name}</div>
+                        <div className="text-[10px] text-slate-500">{sup.contact_person} • {sup.city}</div>
+                      </td>
+
+                      <td className="p-3 font-mono text-[11px]">
+                        <span className="inline-flex items-center gap-1 text-slate-800">
+                          <Phone className="w-3 h-3 text-emerald-600" />
+                          +{sup.whatsapp_phone}
+                        </span>
+                      </td>
+
+                      <td className="p-3">
+                        <div className="flex flex-wrap gap-1">
+                          {suppliedMats.map((m: string, idx: number) => (
+                            <span
+                              key={idx}
+                              className="px-2 py-0.5 rounded text-[10px] bg-slate-100 text-slate-700 capitalize"
+                            >
+                              {m}
+                            </span>
+                          ))}
+                        </div>
+                      </td>
+
+                      <td className="p-3 text-center font-semibold text-slate-800">
+                        {sup.on_time_rate}% on-time
+                      </td>
+
+                      <td className="p-3 text-center text-slate-700">
+                        {sup.avg_lead_time_days} days
+                      </td>
+
+                      <td className="p-3 text-center">
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                          {sup.reliability_score}%
+                        </span>
+                      </td>
+
+                      <td className="p-3 text-right">
+                        <span className="text-[11px] text-emerald-700 font-semibold underline">
+                          {isSelected ? "Showing" : "Filter Chat"}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         </section>
 
-        {/* RFQ Tracker + Mobile Links */}
-        <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-4">
-          <h2 className="font-semibold text-sm text-slate-900">
-            RFQ Tracker & Supplier Quote Links
-          </h2>
-          {(state?.rfqs ?? []).map((rfq) => {
-            const recipients = state?.rfq_recipients.filter((r) => r.rfq_id === rfq.id) ?? [];
-            return (
-              <div key={rfq.id} className="p-4 rounded-lg border border-slate-200 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <span className="font-mono text-xs font-bold text-slate-800">
-                      {rfq.rfq_number}
-                    </span>
-                    <span className="ml-2 px-2 py-0.5 text-[11px] rounded bg-blue-50 text-blue-700 font-medium">
-                      {rfq.status}
-                    </span>
-                    <div className="font-medium text-sm text-slate-900 mt-0.5">{rfq.title}</div>
-                  </div>
-                  <button
-                    disabled={simulatingRfqId === rfq.id}
-                    onClick={() => simulateQuotes(rfq.id)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium disabled:opacity-50"
-                  >
-                    <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
-                    {simulatingRfqId === rfq.id ? "Simulating..." : "Simulate Supplier Quotes"}
-                  </button>
-                </div>
+        {/* SECTION 2: WhatsApp Messages Feed / Preview with Suppliers */}
+        <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="font-bold text-sm text-slate-900 flex items-center gap-2">
+                <MessageCircle className="w-4 h-4 text-emerald-600" />
+                Supplier WhatsApp Interaction Preview
+              </h2>
+              <p className="text-[11px] text-slate-500">
+                Transparent view of all outbound RFQ broadcasts, reminders sent to vendors, and inbound replies.
+              </p>
+            </div>
+            {selectedSupplierId && (
+              <button
+                onClick={() => setSelectedSupplierId(null)}
+                className="text-xs text-slate-600 underline hover:text-slate-900"
+              >
+                Clear filter (show all suppliers)
+              </button>
+            )}
+          </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  {recipients.map((rec) => {
-                    const sup = state?.suppliers.find((s) => s.id === rec.supplier_id);
-                    return (
-                      <div key={rec.id} className="p-2.5 rounded bg-slate-50 border border-slate-100 text-xs space-y-1">
-                        <div className="font-semibold text-slate-900">{sup?.name}</div>
-                        <div className="text-slate-500">
-                          Status: <span className="font-medium text-slate-800">{rec.dispatch_status}</span>
-                        </div>
-                        <Link
-                          href={`/quote/${rec.secure_token}`}
-                          target="_blank"
-                          className="inline-flex items-center gap-1 text-emerald-700 font-medium hover:underline"
-                        >
-                          Open No-Login Quote Form <ExternalLink className="w-3 h-3" />
-                        </Link>
-                      </div>
-                    );
-                  })}
-                </div>
+          <div className="bg-slate-100 rounded-xl p-4 max-h-72 overflow-y-auto space-y-2.5">
+            {supplierMessages.length === 0 ? (
+              <div className="p-6 text-center text-xs text-slate-500">
+                No WhatsApp messages exchanged with suppliers yet. RFQ broadcasts will appear here automatically.
               </div>
-            );
-          })}
+            ) : (
+              supplierMessages
+                .slice()
+                .reverse()
+                .map((msg) => {
+                  const isInbound = msg.direction === "inbound";
+                  const sup = suppliers.find(
+                    (s) =>
+                      s.whatsapp_phone.replace(/\D/g, "") ===
+                      (msg.counterparty_phone ?? "").replace(/\D/g, "")
+                  );
+                  return (
+                    <div
+                      key={msg.id}
+                      className={`flex flex-col ${isInbound ? "items-start" : "items-end"}`}
+                    >
+                      <div
+                        className={`max-w-[80%] rounded-xl p-3 text-xs shadow-sm ${
+                          isInbound
+                            ? "bg-white text-slate-900 border border-slate-200 rounded-bl-sm"
+                            : "bg-emerald-800 text-white rounded-br-sm"
+                        }`}
+                      >
+                        <div className="text-[10px] font-semibold opacity-80 mb-0.5">
+                          {isInbound ? `${sup?.name || "Supplier"} (+${msg.counterparty_phone})` : "Procurement Agent"}
+                        </div>
+                        <div className="whitespace-pre-wrap">{msg.body}</div>
+                        <div className="text-[9px] opacity-60 text-right mt-1">
+                          {formatTimeAgo(msg.created_at)} • Status: {msg.status}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
+            )}
+          </div>
         </section>
 
-        {/* Normalized Quotation Comparisons */}
-        {(state?.quotation_comparisons ?? []).map((comp) => {
-          const scores = state?.supplier_scores
-            .filter((s) => s.comparison_id === comp.id)
-            .sort((a, b) => a.rank - b.rank);
-          const rfq = state?.rfqs.find((r) => r.id === comp.rfq_id);
+        {/* SECTION 3: Active RFQ Quotation Comparison Table */}
+        <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div>
+              <h2 className="font-bold text-sm text-slate-900 flex items-center gap-2">
+                <FileText className="w-4 h-4 text-amber-600" />
+                Active RFQs &amp; Supplier Quotation Comparison
+              </h2>
+              <p className="text-[11px] text-slate-500">
+                Review received supplier quotes, normalized landed costs, and select the winning supplier to generate the PO.
+              </p>
+            </div>
+          </div>
 
-          return (
-            <section key={comp.id} className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="font-semibold text-sm text-slate-900 flex items-center gap-2">
-                  <Award className="w-4 h-4 text-emerald-600" />
-                  Normalized Quotation Comparison ({rfq?.rfq_number})
-                </h2>
-                <span className="text-xs text-emerald-700 font-medium">{comp.summary}</span>
-              </div>
+          {rfqs.length === 0 ? (
+            <div className="p-8 text-center text-xs text-slate-500 bg-slate-50 rounded-xl border border-slate-200">
+              No active RFQs. Once an order is confirmed on the Customer Leads page, shortages trigger RFQs here.
+            </div>
+          ) : (
+            rfqs
+              .slice()
+              .reverse()
+              .map((rfq) => {
+                const recipients = rfqRecipients.filter((r) => r.rfq_id === rfq.id);
+                const rfqQuotes = quotations.filter((q) => q.rfq_id === rfq.id);
+                const comparison = comparisons.find((c) => c.rfq_id === rfq.id);
+                const rankedQuotes = scores.filter((s) => s.comparison_id === comparison?.id);
 
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs text-left">
-                  <thead className="text-slate-500 border-b border-slate-200">
-                    <tr>
-                      <th className="py-2 pr-3">Rank</th>
-                      <th className="py-2 pr-3">Supplier</th>
-                      <th className="py-2 pr-3">Subtotal</th>
-                      <th className="py-2 pr-3">Freight</th>
-                      <th className="py-2 pr-3">GST (18%)</th>
-                      <th className="py-2 pr-3">Total Landed</th>
-                      <th className="py-2 pr-3">MOQ</th>
-                      <th className="py-2 pr-3">Lead</th>
-                      <th className="py-2 pr-3">Dist.</th>
-                      <th className="py-2 pr-3">Reliability</th>
-                      <th className="py-2">Score</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {(scores ?? []).map((sc) => {
-                      const row = comp.normalized_rows.find(
-                        (r) => r.quotation_id === sc.quotation_id
-                      );
-                      if (!row) return null;
-                      return (
-                        <tr
-                          key={sc.id}
-                          className={sc.rank === 1 ? "bg-emerald-50/50 font-medium" : ""}
+                return (
+                  <div key={rfq.id} className="rounded-xl border border-slate-200 overflow-hidden space-y-3 p-4 bg-slate-50/50">
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-slate-200 pb-3">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono font-bold text-slate-900">{rfq.rfq_number}</span>
+                          <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-200 text-slate-800">
+                            {rfq.status}
+                          </span>
+                          <span className="text-xs text-slate-600">
+                            Deadline: <strong>{rfq.quote_deadline ? formatShortDate(rfq.quote_deadline) : "Immediate"}</strong>
+                          </span>
+                        </div>
+                        <div className="text-xs text-slate-600 mt-1">
+                          Broadcasted to <strong>{recipients.length} suppliers</strong> • Received <strong>{rfqQuotes.length} quotes</strong>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={simulatingRfqId === rfq.id}
+                          onClick={() => handleSimulateQuotes(rfq.id)}
+                          className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs disabled:opacity-50 flex items-center gap-1.5"
                         >
-                          <td className="py-2.5 pr-3">
-                            <span
-                              className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
-                                sc.rank === 1
-                                  ? "bg-emerald-600 text-white"
-                                  : "bg-slate-200 text-slate-700"
-                              }`}
-                            >
-                              #{sc.rank}
-                            </span>
-                          </td>
-                          <td className="py-2.5 pr-3">
-                            <div className="text-slate-900 font-semibold">{row.supplier_name}</div>
-                            <div className="text-[11px] text-slate-500">{row.payment_terms}</div>
-                          </td>
-                          <td className="py-2.5 pr-3">{formatInr(row.subtotal_inr)}</td>
-                          <td className="py-2.5 pr-3">{formatInr(row.freight_inr)}</td>
-                          <td className="py-2.5 pr-3">{formatInr(row.tax_inr)}</td>
-                          <td className="py-2.5 pr-3 font-bold text-slate-900">
-                            {formatInr(row.total_landed_inr)}
-                          </td>
-                          <td className="py-2.5 pr-3">
-                            {row.moq_units}
-                            {row.moq_excess_units > 0 && (
-                              <span className="text-amber-700 ml-1">(+{row.moq_excess_units})</span>
-                            )}
-                          </td>
-                          <td className="py-2.5 pr-3">{row.lead_time_days}d</td>
-                          <td className="py-2.5 pr-3">{row.distance_km} km</td>
-                          <td className="py-2.5 pr-3">{row.reliability_score}%</td>
-                          <td className="py-2.5 font-bold text-emerald-700">
-                            {sc.total_weighted_score.toFixed(1)}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-          );
-        })}
+                          <Sparkles className="w-3.5 h-3.5" />
+                          {simulatingRfqId === rfq.id ? "Receiving Quotes..." : "Simulate Incoming Quotes"}
+                        </button>
+                      </div>
+                    </div>
 
-        {/* Purchase Orders */}
+                    {/* Mobile Link Pill for each supplier */}
+                    <div className="space-y-1">
+                      <div className="text-[11px] font-medium text-slate-700">
+                        Supplier Mobile Quotation Links (Test directly without login):
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {recipients.map((rec) => {
+                          const sup = suppliers.find((s) => s.id === rec.supplier_id);
+                          return (
+                            <Link
+                              key={rec.id}
+                              href={`/quote/${rec.secure_token}`}
+                              target="_blank"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-emerald-500 text-[11px] text-slate-700 font-medium"
+                            >
+                              <span>{sup?.name ?? "Supplier"}</span>
+                              <ExternalLink className="w-3 h-3 text-slate-400" />
+                            </Link>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Quotation Comparison Table */}
+                    <div className="bg-white rounded-lg border border-slate-200 overflow-hidden mt-3">
+                      <div className="p-2.5 bg-slate-100 font-semibold text-xs text-slate-800 border-b border-slate-200 flex items-center justify-between">
+                        <span>Landed Cost &amp; Quality Comparison Table</span>
+                        {comparison?.summary && (
+                          <span className="text-[11px] text-emerald-800 font-normal">
+                            Recommendation: <strong>{comparison.summary}</strong>
+                          </span>
+                        )}
+                      </div>
+
+                      <table className="w-full text-xs text-left">
+                        <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
+                          <tr>
+                            <th className="p-2.5 w-16 text-center">Rank</th>
+                            <th className="p-2.5 w-44">Supplier Name</th>
+                            <th className="p-2.5 w-32 text-right">Quoted Rate</th>
+                            <th className="p-2.5 w-28 text-center">Lead Days</th>
+                            <th className="p-2.5 w-32 text-right">Landed Cost</th>
+                            <th className="p-2.5 w-24 text-center">Score</th>
+                            <th className="p-2.5 min-w-[160px]">Payment Terms</th>
+                            <th className="p-2.5 text-right w-36">Action</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {rfqQuotes.length === 0 ? (
+                            <tr>
+                              <td colSpan={8} className="p-4 text-center text-slate-500 text-xs">
+                                No quotes submitted yet. Click &ldquo;Simulate Incoming Quotes&rdquo; or open one of the mobile links above.
+                              </td>
+                            </tr>
+                          ) : (
+                            rfqQuotes.map((quote) => {
+                              const sup = suppliers.find((s) => s.id === quote.supplier_id);
+                              const score = rankedQuotes.find((s) => s.quotation_id === quote.id);
+                              const isTop = score?.rank === 1;
+                              const isSelected = quote.status === "selected";
+
+                              return (
+                                <tr
+                                  key={quote.id}
+                                  className={`hover:bg-slate-50 transition ${
+                                    isTop ? "bg-emerald-50/40" : ""
+                                  }`}
+                                >
+                                  <td className="p-2.5 text-center">
+                                    {isTop ? (
+                                      <span className="inline-flex items-center gap-0.5 text-amber-600 font-bold">
+                                        <Award className="w-3.5 h-3.5" /> #1
+                                      </span>
+                                    ) : score ? (
+                                      <span className="text-slate-600 font-medium">#{score.rank}</span>
+                                    ) : (
+                                      "—"
+                                    )}
+                                  </td>
+
+                                  <td className="p-2.5 font-semibold text-slate-900">
+                                    {sup?.name || "Supplier"}
+                                    <div className="text-[10px] text-slate-500 font-mono">
+                                      +{sup?.whatsapp_phone}
+                                    </div>
+                                  </td>
+
+                                  <td className="p-2.5 text-right font-medium text-slate-800">
+                                    {formatInr(quote.items[0]?.unit_price ?? 0)}
+                                  </td>
+
+                                  <td className="p-2.5 text-center text-slate-700">
+                                    {quote.lead_time_days} days
+                                  </td>
+
+                                  <td className="p-2.5 text-right font-bold text-slate-900">
+                                    {formatInr(quote.total_landed_inr)}
+                                  </td>
+
+                                  <td className="p-2.5 text-center">
+                                    {score ? (
+                                      <span className="font-semibold text-slate-800">
+                                        {score.total_weighted_score.toFixed(1)} / 100
+                                      </span>
+                                    ) : (
+                                      "—"
+                                    )}
+                                  </td>
+
+                                  <td className="p-2.5 text-slate-600 text-[11px]">
+                                    {quote.payment_terms || "Standard 30 Days"}
+                                  </td>
+
+                                  <td className="p-2.5 text-right">
+                                    {isSelected ? (
+                                      <span className="px-2 py-1 rounded bg-blue-100 text-blue-800 font-bold text-[10px]">
+                                        PO Issued
+                                      </span>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        disabled={issuingPoForQuoteId === quote.id}
+                                        onClick={() =>
+                                          handleSelectSupplierAndIssuePo(
+                                            rfq.id,
+                                            quote.supplier_id,
+                                            quote.id
+                                          )
+                                        }
+                                        className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-[11px] disabled:opacity-50"
+                                      >
+                                        {issuingPoForQuoteId === quote.id ? "Issuing PO..." : "Issue PO"}
+                                      </button>
+                                    )}
+                                  </td>
+                                </tr>
+                              );
+                            })
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                );
+              })
+          )}
+        </section>
+
+        {/* SECTION 4: Generated Purchase Orders (POs) */}
         <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
-          <h2 className="font-semibold text-sm text-slate-900">
-            Purchase Orders ({state?.purchase_orders.length ?? 0})
+          <h2 className="font-bold text-sm text-slate-900 flex items-center gap-2">
+            <FileCheck className="w-4 h-4 text-emerald-600" />
+            Issued Purchase Orders ({purchaseOrders.length})
           </h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {(state?.purchase_orders ?? []).map((po) => {
-              const sup = state?.suppliers.find((s) => s.id === po.supplier_id);
-              return (
-                <div key={po.id} className="p-3 rounded-lg border border-slate-200 text-xs space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono font-bold text-slate-900">{po.po_number}</span>
-                    <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 font-semibold">
-                      {po.status}
-                    </span>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+            {purchaseOrders.length === 0 ? (
+              <div className="p-4 text-slate-400 text-center col-span-2">
+                No Purchase Orders issued yet. Select a winning supplier above to generate a PO.
+              </div>
+            ) : (
+              purchaseOrders.map((po) => {
+                const sup = suppliers.find((s) => s.id === po.supplier_id);
+                return (
+                  <div key={po.id} className="p-3 rounded-lg border border-slate-200 bg-slate-50 space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono font-bold text-slate-900">{po.po_number}</span>
+                      <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-100 text-emerald-800">
+                        {po.status}
+                      </span>
+                    </div>
+                    <div className="text-slate-800 font-medium">
+                      Vendor: <strong>{sup?.name}</strong> (+{sup?.whatsapp_phone})
+                    </div>
+                    <div className="text-slate-600 flex justify-between">
+                      <span>Total Amount: <strong>{formatInr(po.total_inr)}</strong></span>
+                      <span>Delivery by: <strong>{formatShortDate(po.expected_delivery_date)}</strong></span>
+                    </div>
+                    <div className="text-[10px] text-slate-500 pt-1 border-t border-slate-200">
+                      Dispatched to vendor on WhatsApp • Terms: {po.payment_terms}
+                    </div>
                   </div>
-                  <div className="font-medium text-slate-800">{sup?.name}</div>
-                  <div className="text-slate-600">
-                    Total: {formatInr(po.total_inr)} • Expected: {formatShortDate(po.expected_delivery_date)}
-                  </div>
-                </div>
-              );
-            })}
+                );
+              })
+            )}
           </div>
         </section>
       </div>

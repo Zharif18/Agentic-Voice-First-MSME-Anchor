@@ -55,12 +55,21 @@ function buildProductImageAttachment(product: Product, appUrl: string): WhatsApp
   const imgRel = product.photo_url ?? product.sample_image_url;
   if (!imgRel || imgRel.includes("#")) return undefined;
 
+  if (imgRel.startsWith("http://") || imgRel.startsWith("https://")) {
+    return {
+      kind: "image",
+      url: imgRel,
+      mimeType: "image/jpeg",
+      filename: "furniture-sample.jpg",
+    };
+  }
+
   const cleanRel = imgRel.startsWith("/") ? imgRel.slice(1) : imgRel;
   const localPath = path.join(process.cwd(), "public", cleanRel);
   const buffer = fs.existsSync(localPath) ? fs.readFileSync(localPath) : undefined;
   return {
     kind: "image",
-    url: imgRel.startsWith("http") ? imgRel : `${appUrl}${imgRel.startsWith("/") ? imgRel : `/${imgRel}`}`,
+    url: `${appUrl}${imgRel.startsWith("/") ? imgRel : `/${imgRel}`}`,
     buffer,
     mimeType: "image/png",
     filename: path.basename(cleanRel),
@@ -102,6 +111,7 @@ async function notifyOwnerNonFatal(params: {
 export async function triggerStorefrontSalesAgent(input: {
   businessId: string;
   name: string;
+  address?: string;
   whatsappPhone: string;
   productId: string;
   quantity: number;
@@ -133,7 +143,7 @@ export async function triggerStorefrontSalesAgent(input: {
       company_name: null,
       whatsapp_phone: phone,
       email: null,
-      city: null,
+      city: input.address?.trim() ?? null,
       gstin: null,
       last_inbound_at: nowIso,
       notes: "Created via /shop storefront with consent",
@@ -143,6 +153,7 @@ export async function triggerStorefrontSalesAgent(input: {
   } else {
     const updated = await updateRow("customers", customer.id, {
       name: input.name || customer.name,
+      city: input.address?.trim() || customer.city,
       last_inbound_at: nowIso,
     });
     if (updated) customer = updated;
@@ -158,10 +169,12 @@ export async function triggerStorefrontSalesAgent(input: {
     }
   );
 
+  const deliveryLoc = input.address?.trim() || extraction.delivery_location;
+
   const missingRequired = computeMissingRequiredFields({
     quantity: input.quantity,
     finish: extraction.finish,
-    delivery_location: extraction.delivery_location,
+    delivery_location: deliveryLoc,
     deadline: extraction.deadline,
   });
 
@@ -181,12 +194,12 @@ export async function triggerStorefrontSalesAgent(input: {
     language: detectedLang,
     finish: extraction.finish ?? null,
     status: enquiryStatus,
-    raw_message: `Storefront enquiry for ${input.quantity}x ${product.name}${noteText ? ` | Note: ${noteText}` : ""}`,
+    raw_message: `Storefront enquiry for ${input.quantity}x ${product.name}${noteText ? ` | Note: ${noteText}` : ""}${input.address ? ` | Address: ${input.address}` : ""}`,
     product_name: product.name,
     quantity: input.quantity,
     specifications: extraction.specifications ?? Object.values(product.specs ?? {}).join(", "),
     deadline: extraction.deadline,
-    delivery_location: extraction.delivery_location,
+    delivery_location: deliveryLoc,
     budget_inr: extraction.budget_inr,
     sample_requested: false,
     sample_sent: false,
@@ -209,17 +222,33 @@ export async function triggerStorefrontSalesAgent(input: {
   });
 
   const attachment = buildProductImageAttachment(product, cfg.appUrl);
-  const outboundMessage = await sendWhatsAppMessage({
-    businessId: input.businessId,
-    to: phone,
-    role: "customer",
-    body: replyBody,
-    attachment,
-    lastInboundAt: nowIso,
-    relatedEntityType: "enquiries",
-    relatedEntityId: enquiry.id,
-    relatedEnquiryId: enquiry.id,
-  });
+  let outboundMessage: WhatsAppMessage;
+  try {
+    outboundMessage = await sendWhatsAppMessage({
+      businessId: input.businessId,
+      to: phone,
+      role: "customer",
+      body: replyBody,
+      attachment,
+      lastInboundAt: nowIso,
+      relatedEntityType: "enquiries",
+      relatedEntityId: enquiry.id,
+      relatedEnquiryId: enquiry.id,
+    });
+  } catch (sendErr) {
+    // If sending with media attachment failed, fallback cleanly to direct text send
+    console.warn("Outbound with attachment failed, retrying text-only:", sendErr);
+    outboundMessage = await sendWhatsAppMessage({
+      businessId: input.businessId,
+      to: phone,
+      role: "customer",
+      body: `${replyBody}\n\nProduct photo: ${product.photo_url || product.sample_image_url}`,
+      lastInboundAt: nowIso,
+      relatedEntityType: "enquiries",
+      relatedEntityId: enquiry.id,
+      relatedEnquiryId: enquiry.id,
+    });
+  }
 
   const business = state.businesses.find((b) => b.id === input.businessId);
   const ownerPhone = business?.owner_phone ?? cfg.whatsapp.ownerPhone;

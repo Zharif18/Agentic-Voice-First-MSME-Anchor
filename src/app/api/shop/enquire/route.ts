@@ -4,16 +4,24 @@ import { triggerStorefrontSalesAgent } from "@/lib/agents/sales-agent";
 import { getActiveBusinessId } from "@/lib/db/store";
 
 const StorefrontEnquirySchema = z.object({
-  name: z.string().trim().min(2, "Name is required"),
+  name: z.string().trim().min(1, "Name is required"),
+  address: z.string().trim().optional(),
   whatsappPhone: z
     .string()
     .trim()
-    .regex(/^\+?[1-9]\d{7,14}$/, "Enter a valid E.164 WhatsApp number (e.g. +919876543210)"),
+    .transform((val) => {
+      const digits = val.replace(/\D/g, "");
+      if (digits.length === 10) return `91${digits}`;
+      return digits;
+    })
+    .refine((val) => val.length >= 10 && val.length <= 15, {
+      message: "Please enter a valid 10-digit mobile number or international WhatsApp number.",
+    }),
   productId: z.string().min(1),
   quantity: z.coerce.number().int().positive("Quantity must be at least 1"),
   note: z.string().max(500).optional(),
-  consent: z.literal(true, {
-    errorMap: () => ({ message: "WhatsApp contact consent checkbox is required." }),
+  consent: z.boolean().refine((val) => val === true, {
+    message: "WhatsApp contact consent checkbox is required.",
   }),
 });
 
@@ -26,6 +34,7 @@ export async function POST(req: NextRequest) {
     const result = await triggerStorefrontSalesAgent({
       businessId,
       name: parsed.name,
+      address: parsed.address,
       whatsappPhone: parsed.whatsappPhone,
       productId: parsed.productId,
       quantity: parsed.quantity,

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { confirmOrderAndPlanJob } from "@/lib/agents/planning-inventory-agent";
+import { executeCloseSaleChain } from "@/lib/agents/close-sale";
 import { getActiveBusinessId } from "@/lib/db/store";
 
 export async function POST(
@@ -9,9 +9,10 @@ export async function POST(
   try {
     const { id } = await context.params;
     const businessId = await getActiveBusinessId();
-    const result = await confirmOrderAndPlanJob({
+    const result = await executeCloseSaleChain({
       businessId,
       enquiryId: id,
+      channel: "dashboard",
     });
     return NextResponse.json({ ok: true, result });
   } catch (err) {

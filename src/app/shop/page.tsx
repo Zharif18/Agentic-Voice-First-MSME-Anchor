@@ -10,10 +10,11 @@ export default function StorefrontPage() {
   const { state, loading } = useAnchorState();
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [name, setName] = useState("");
-  const [whatsappPhone, setWhatsappPhone] = useState("+91");
+  const [address, setAddress] = useState("");
+  const [whatsappPhone, setWhatsappPhone] = useState("");
   const [quantity, setQuantity] = useState("10");
   const [note, setNote] = useState("");
-  const [consent, setConsent] = useState(false);
+  const [consent, setConsent] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -35,6 +36,7 @@ export default function StorefrontPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name,
+          address: address.trim() || undefined,
           whatsappPhone,
           productId: selectedProduct.id,
           quantity: Number(quantity),
@@ -45,14 +47,14 @@ export default function StorefrontPage() {
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Could not submit enquiry");
       setSuccessMsg(
-        `Enquiry ${json.enquiry.enquiry_code} created! Our Sales Agent has sent a WhatsApp message with ${selectedProduct.name} photo to ${whatsappPhone}.`
+        `Enquiry ${json.enquiry.enquiry_code} created! Our Sales Agent has dispatched a WhatsApp message directly to ${json.customer.whatsapp_phone}.`
       );
       setSelectedProduct(null);
       setName("");
-      setWhatsappPhone("+91");
+      setAddress("");
+      setWhatsappPhone("");
       setQuantity("10");
       setNote("");
-      setConsent(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to submit");
     } finally {
@@ -202,21 +204,36 @@ export default function StorefrontPage() {
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. Karthik / Shyamalan"
+                  placeholder="e.g. Srinithi / Shyamalan / Kirubashini"
                   className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm"
                 />
               </label>
 
               <label className="block space-y-1">
-                <span className="font-medium text-slate-700">WhatsApp Number (E.164) *</span>
+                <span className="font-medium text-slate-700">Delivery Address / City *</span>
+                <input
+                  type="text"
+                  required
+                  value={address}
+                  onChange={(e) => setAddress(e.target.value)}
+                  placeholder="e.g. OMR, Chennai / Anna Nagar / Coimbatore"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <span className="font-medium text-slate-700">WhatsApp Mobile Number *</span>
                 <input
                   type="tel"
                   required
                   value={whatsappPhone}
                   onChange={(e) => setWhatsappPhone(e.target.value)}
-                  placeholder="+919876543210"
+                  placeholder="e.g. 9361779326 or +91 93617 79326"
                   className="w-full px-3 py-2 rounded-lg border border-slate-200 font-mono text-sm"
                 />
+                <span className="text-[10px] text-slate-500">
+                  We will immediately send product details &amp; pricing directly to this WhatsApp number.
+                </span>
               </label>
 
               <label className="block space-y-1">

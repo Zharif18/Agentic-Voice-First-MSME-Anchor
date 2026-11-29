@@ -23,17 +23,13 @@ import { WhatsAppConnection } from "@/lib/types/domain";
 import { useState } from "react";
 
 const NAV_ITEMS = [
+  { href: "/shop", label: "Storefront", icon: ShoppingBag, badge: "Step 1" },
+  { href: "/inbox", label: "Customer Leads", icon: MessageSquare, badge: "Step 2" },
+  { href: "/inventory", label: "Inventory", icon: Box, badge: "Step 3" },
+  { href: "/procurement", label: "Procurement", icon: ShoppingCart, badge: "Step 4" },
   { href: "/", label: "Overview", icon: Home },
-  { href: "/inbox", label: "Inbox", icon: MessageSquare },
-  { href: "/shop", label: "Storefront", icon: ShoppingBag },
-  { href: "/jobs", label: "Jobs", icon: ClipboardList },
+  { href: "/jobs", label: "Jobs & BOM", icon: ClipboardList },
   { href: "/approvals", label: "Approvals", icon: CheckSquare },
-  { href: "/procurement", label: "Procurement", icon: ShoppingCart },
-  { href: "/inventory", label: "Inventory", icon: Box },
-  { href: "/suppliers", label: "Suppliers", icon: Users },
-  { href: "/calendar", label: "Follow-ups", icon: CalendarClock },
-  { href: "/audit", label: "Audit Log", icon: Activity },
-  { href: "/demo", label: "3-Min Demo", icon: PlayCircle },
 ];
 
 export function AppShell({
@@ -186,11 +182,11 @@ export function AppShell({
       {/* Mobile Bottom Nav */}
       <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 grid grid-cols-5 text-[10px]">
         {[
-          { href: "/", label: "Home", icon: Home },
-          { href: "/inbox", label: "Inbox", icon: MessageSquare },
-          { href: "/jobs", label: "Jobs", icon: ClipboardList },
-          { href: "/approvals", label: "Approvals", icon: CheckSquare },
-          { href: "/procurement", label: "Quotes", icon: ShoppingCart },
+          { href: "/shop", label: "Shop", icon: ShoppingBag },
+          { href: "/inbox", label: "Leads", icon: MessageSquare },
+          { href: "/inventory", label: "Inventory", icon: Box },
+          { href: "/procurement", label: "Procure", icon: ShoppingCart },
+          { href: "/", label: "Overview", icon: Home },
         ].map((item) => {
           const Icon = item.icon;
           const active = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
