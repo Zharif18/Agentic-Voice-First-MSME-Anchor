@@ -81,6 +81,19 @@ export function getConfig() {
       openaiBaseUrl: process.env.OPENAI_BASE_URL ?? "https://api.openai.com/v1",
       geminiApiKey: process.env.GEMINI_API_KEY ?? "",
     },
+    stt: {
+      provider: (process.env.STT_PROVIDER ?? "groq").toLowerCase() as "groq" | "browser" | "gnani",
+      groqApiKey: process.env.GROQ_API_KEY ?? "",
+      groqBaseUrl: process.env.GROQ_BASE_URL ?? "https://api.groq.com/openai/v1",
+      whisperModel: process.env.WHISPER_MODEL ?? "whisper-large-v3",
+    },
+    voice: {
+      engine: ((process.env.VOICE_ENGINE ?? "gemini-live").toLowerCase() === "groq-loop"
+        ? "groq-loop"
+        : "gemini-live") as "gemini-live" | "groq-loop",
+      geminiApiKey: process.env.GEMINI_API_KEY ?? "",
+      geminiLiveModel: process.env.GEMINI_LIVE_MODEL ?? "gemini-3.8-live",
+    },
     cronSecret: process.env.CRON_SECRET ?? "dev-cron-secret-change-me",
     procurement: {
       rfqMaxSuppliers: Math.max(1, parseInt(process.env.RFQ_MAX_SUPPLIERS ?? "25", 10) || 25),

@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { RuntimeMeta } from "@/components/useAnchorState";
 import { WhatsAppConnection } from "@/lib/types/domain";
+import { GlobalVoiceController } from "@/components/GlobalVoiceController";
 
 interface NavItem {
   href: string;
@@ -47,6 +48,7 @@ const PRIMARY_OPS: NavItem[] = [
 
 const MANAGEMENT: NavItem[] = [
   { href: "/", label: "Executive Command", icon: Home },
+  { href: "/voice-test", label: "Voice STT Lab", icon: Mic },
   { href: "/jobs", label: "Production Jobs & BOM", icon: ClipboardList },
   { href: "/approvals", label: "Owner Approvals", icon: CheckSquare },
   { href: "/suppliers", label: "Supplier Directory", icon: Users },
@@ -385,6 +387,12 @@ export function AppShell({
           );
         })}
       </nav>
+
+      {/* Global Voice Controller (Gemini Live + Groq Fallback) */}
+      <GlobalVoiceController
+        voiceEngine={meta?.voiceEngine}
+        onRefreshNeeded={onResetDemo}
+      />
     </div>
   );
 }

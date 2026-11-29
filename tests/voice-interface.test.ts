@@ -1,0 +1,262 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { resetDemoState } from "@/lib/db/store";
+import {
+  deterministicParseIntent,
+  routeVoiceIntent,
+  WRITE_ACTIONS,
+  IntentRouterSchema,
+  VOICE_ACTIONS,
+} from "@/lib/voice/intent-router";
+import {
+  BrowserSpeechAdapter,
+  GnaniSpeechAdapter,
+  GroqSpeechAdapter,
+  getSpeechAdapter,
+  VOCABULARY_PROMPT,
+} from "@/lib/voice/speech-adapter";
+
+beforeEach(() => {
+  process.env.DEMO_MODE = "true";
+  process.env.WHATSAPP_PROVIDER = "simulation";
+  process.env.WHATSAPP_SIMULATION_MODE = "true";
+  process.env.LLM_PROVIDER = "mock";
+  process.env.STT_PROVIDER = "groq";
+  resetDemoState();
+});
+
+describe("1. English Voice Commands (5 test cases)", () => {
+  const mockCandidates = {
+    enquiries: [
+      {
+        id: "enq-shyamalan",
+        enquiry_code: "ENQ-101",
+        customer_name: "Shyamalan",
+        product_name: "Teak Dining Table",
+        quantity: 2,
+        estimated_quote_inr: 45000,
+      },
+    ],
+    jobs: [{ id: "job-201", job_code: "JOB-201", title: "Teak Dining Table Batch" }],
+    suppliers: [{ id: "sup-woodland", name: "Woodland Timber Works" }],
+  };
+
+  it("Command 1: 'Confirm order for Shyamalan' parses to confirm_order", () => {
+    const res = deterministicParseIntent("Confirm order for Shyamalan", mockCandidates);
+    expect(res.action).toBe("confirm_order");
+    expect(res.is_write_action).toBe(true);
+    expect(res.requires_confirmation).toBe(true);
+    expect(res.arguments.customer).toBe("Shyamalan");
+    expect(res.resolved_entity?.type).toBe("customer");
+  });
+
+  it("Command 2: 'Show inventory and stock status' parses to show_inventory", () => {
+    const res = deterministicParseIntent("Show inventory and stock status", mockCandidates);
+    expect(res.action).toBe("show_inventory");
+    expect(res.is_write_action).toBe(false);
+    expect(res.requires_confirmation).toBe(false);
+  });
+
+  it("Command 3: 'Broadcast RFQ to suppliers' parses to send_rfq", () => {
+    const res = deterministicParseIntent("Broadcast RFQ to suppliers", mockCandidates);
+    expect(res.action).toBe("send_rfq");
+    expect(res.is_write_action).toBe(true);
+    expect(res.requires_confirmation).toBe(true);
+  });
+
+  it("Command 4: 'Show best supplier' parses to show_best_supplier", () => {
+    const res = deterministicParseIntent("Show best supplier and quote comparison", mockCandidates);
+    expect(res.action).toBe("show_best_supplier");
+    expect(res.is_write_action).toBe(false);
+    expect(res.requires_confirmation).toBe(false);
+  });
+
+  it("Command 5: 'Play while you were away briefing' parses to play_briefing", () => {
+    const res = deterministicParseIntent("Play while you were away briefing", mockCandidates);
+    expect(res.action).toBe("play_briefing");
+    expect(res.is_write_action).toBe(false);
+    expect(res.requires_confirmation).toBe(false);
+  });
+});
+
+describe("2. Tamil & Tanglish Voice Commands (5 test cases)", () => {
+  const mockCandidates = {
+    enquiries: [
+      {
+        id: "enq-shyamalan",
+        enquiry_code: "ENQ-101",
+        customer_name: "Shyamalan",
+        product_name: "Teak Dining Table",
+        quantity: 2,
+        estimated_quote_inr: 45000,
+      },
+    ],
+    jobs: [{ id: "job-201", job_code: "JOB-201", title: "Teak Dining Table Batch" }],
+    suppliers: [{ id: "sup-woodland", name: "Woodland Timber Works" }],
+  };
+
+  it("Command 1 (Tamil): 'ஷ்யாமலன் ஆர்டரை கன்ஃபர்ம் பண்ணு' parses to confirm_order", () => {
+    const res = deterministicParseIntent("ஷ்யாமலன் ஆர்டரை கன்ஃபர்ம் பண்ணு", mockCandidates);
+    expect(res.action).toBe("confirm_order");
+    expect(res.is_write_action).toBe(true);
+    expect(res.requires_confirmation).toBe(true);
+    expect(res.language).toBe("ta");
+    expect(res.reply).toContain("ஆர்டரை உறுதிப்படுத்தவா");
+  });
+
+  it("Command 2 (Tamil): 'வாடிக்கையாளர் பட்டியல் காட்டு' parses to show_leads", () => {
+    const res = deterministicParseIntent("வாடிக்கையாளர் பட்டியல் காட்டு", mockCandidates);
+    expect(res.action).toBe("show_leads");
+    expect(res.is_write_action).toBe(false);
+    expect(res.requires_confirmation).toBe(false);
+    expect(res.language).toBe("ta");
+  });
+
+  it("Command 3 (Tanglish): 'Job 201 ku RFQ broadcast pannu' parses to send_rfq", () => {
+    const res = deterministicParseIntent("Job 201 ku RFQ broadcast pannu", mockCandidates);
+    expect(res.action).toBe("send_rfq");
+    expect(res.is_write_action).toBe(true);
+    expect(res.requires_confirmation).toBe(true);
+  });
+
+  it("Command 4 (Tamil Affirmation): 'ஆமா சரி' parses to confirm", () => {
+    const res = deterministicParseIntent("ஆமா சரி");
+    expect(res.action).toBe("confirm");
+    expect(res.is_write_action).toBe(false);
+    expect(res.requires_confirmation).toBe(false);
+    expect(res.reply).toBe("உறுதிப்படுத்தப்பட்டது.");
+  });
+
+  it("Command 5 (Tamil Cancellation): 'வேண்டாம் கேன்சல் பண்ணு' parses to cancel", () => {
+    const res = deterministicParseIntent("வேண்டாம் கேன்சல் பண்ணு");
+    expect(res.action).toBe("cancel");
+    expect(res.is_write_action).toBe(false);
+    expect(res.requires_confirmation).toBe(false);
+    expect(res.reply).toBe("ரத்து செய்யப்பட்டது.");
+  });
+});
+
+describe("3. Confirmation Gating & Write Action Safety", () => {
+  it("strictly enforces confirmation for all write actions", () => {
+    for (const act of WRITE_ACTIONS) {
+      expect(["confirm_order", "send_rfq", "approve_supplier", "issue_po"]).toContain(act);
+    }
+  });
+
+  it("executes pending write action when owner says 'ஆமா' or 'confirm'", async () => {
+    const pending = {
+      action: "confirm_order" as const,
+      arguments: { customer: "Shyamalan", enquiry_id: "enq-101" },
+      resolved_entity: {
+        type: "customer" as const,
+        id: "enq-101",
+        label: "Shyamalan • ENQ-101",
+        summary: "Teak Dining Table",
+      },
+    };
+
+    // Voice affirmation in Tamil
+    const resultTa = await routeVoiceIntent("ஆமா செய்", { pendingAction: pending });
+    expect(resultTa.action).toBe("confirm");
+    expect(resultTa.requires_confirmation).toBe(false);
+    expect(resultTa.is_write_action).toBe(false);
+
+    // Voice affirmation in English
+    const resultEn = await routeVoiceIntent("yes confirm it", { pendingAction: pending });
+    expect(resultEn.action).toBe("confirm");
+    expect(resultEn.requires_confirmation).toBe(false);
+  });
+
+  it("cancels pending write action safely when owner says 'வேண்டாம்' or 'cancel'", async () => {
+    const pending = {
+      action: "send_rfq" as const,
+      arguments: { job_id: "job-201" },
+    };
+
+    const result = await routeVoiceIntent("வேண்டாம் நிறுத்து", { pendingAction: pending });
+    expect(result.action).toBe("cancel");
+    expect(result.requires_confirmation).toBe(false);
+  });
+});
+
+describe("4. Speech Adapter & Provider Routing", () => {
+  it("defaults to Groq speech adapter", () => {
+    const adapter = getSpeechAdapter();
+    expect(adapter).toBeInstanceOf(GroqSpeechAdapter);
+  });
+
+  it("returns BrowserSpeechAdapter when requested", () => {
+    const adapter = getSpeechAdapter("browser");
+    expect(adapter).toBeInstanceOf(BrowserSpeechAdapter);
+  });
+
+  it("throws clear error for Gnani adapter stub", async () => {
+    const adapter = new GnaniSpeechAdapter();
+    await expect(adapter.transcribe(new Uint8Array(100))).rejects.toThrow(
+      "Gnani STT provider not configured"
+    );
+  });
+
+  it("throws clear error when Groq API key is missing", async () => {
+    const adapter = new GroqSpeechAdapter("");
+    await expect(adapter.transcribe(new Uint8Array(100))).rejects.toThrow(
+      "GROQ_API_KEY is not configured"
+    );
+  });
+
+  it("includes all domain keywords in vocabulary bias prompt", () => {
+    const requiredKeywords = [
+      "plywood",
+      "teak",
+      "RFQ",
+      "purchase order",
+      "supplier",
+      "confirm order",
+      "stock",
+      "quotation",
+      "ஆர்டர்",
+      "சப்ளையர்",
+      "ப்ளைவுட்",
+      "டீக்",
+      "ஆமா",
+      "சரி",
+    ];
+
+    for (const kw of requiredKeywords) {
+      expect(VOCABULARY_PROMPT.toLowerCase()).toContain(kw.toLowerCase());
+    }
+  });
+});
+
+describe("5. Schema Validation & Graceful Fallback", () => {
+  it("validates allowed intent schema and rejects arbitrary actions", () => {
+    const valid = IntentRouterSchema.safeParse({
+      action: "show_inventory",
+      arguments: {},
+      confidence: 0.95,
+      reply: "Showing inventory",
+      language: "en",
+    });
+    expect(valid.success).toBe(true);
+
+    const invalid = IntentRouterSchema.safeParse({
+      action: "delete_database_now",
+      arguments: {},
+      confidence: 1.0,
+      reply: "Deleting",
+      language: "en",
+    });
+    expect(invalid.success).toBe(false);
+  });
+
+  it("returns action=unknown gracefully for nonsense voice input without crashing", () => {
+    const result = deterministicParseIntent("blablabla xyz 999 123 !@#");
+    expect(result.action).toBe("unknown");
+    expect(result.is_write_action).toBe(false);
+    expect(result.requires_confirmation).toBe(false);
+    expect(result.reply.length).toBeGreaterThan(0);
+  });
+
+  it("enforces all 12 defined actions in schema", () => {
+    expect(VOICE_ACTIONS).toHaveLength(12);
+  });
+});

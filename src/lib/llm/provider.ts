@@ -234,7 +234,7 @@ export function deterministicExtractSalesIntent(
   };
 }
 
-async function callOpenAICompatibleJson(
+export async function callOpenAICompatibleJson(
   baseUrl: string,
   apiKey: string,
   model: string,

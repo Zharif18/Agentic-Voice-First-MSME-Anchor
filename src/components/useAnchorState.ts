@@ -12,6 +12,7 @@ export interface RuntimeMeta {
   baileysWarning?: string;
   llmProvider: string;
   llmModel: string;
+  voiceEngine?: "gemini-live" | "groq-loop";
   appUrl: string;
 }
 
