@@ -112,7 +112,7 @@ export async function getState(): Promise<DatabaseState> {
   return Object.fromEntries(entries) as unknown as DatabaseState;
 }
 
-const OPTIONAL_BAILEYS_MSG_COLUMNS = [
+const OPTIONAL_EXTENDED_COLUMNS = [
   "provider",
   "message_id",
   "chat_id",
@@ -121,11 +121,18 @@ const OPTIONAL_BAILEYS_MSG_COLUMNS = [
   "related_job_id",
   "related_rfq_id",
   "related_approval_id",
+  "tamil_caption",
+  "photo_url",
+  "source",
+  "consent_given",
+  "consent_timestamp",
+  "language",
+  "finish",
 ];
 
 function stripOptionalAdapterColumns(payload: Record<string, unknown>): Record<string, unknown> {
   const copy = { ...payload };
-  for (const col of OPTIONAL_BAILEYS_MSG_COLUMNS) {
+  for (const col of OPTIONAL_EXTENDED_COLUMNS) {
     delete copy[col];
   }
   return copy;
@@ -151,14 +158,15 @@ export async function insertRow<T extends TableName>(
     .select()
     .single();
   if (error) {
-    // Graceful fallback if 0003_baileys_adapter.sql has not been applied to Supabase yet
-    if (
-      (table === "whatsapp_messages" || table === "whatsapp_connections") &&
-      /column .* does not exist|schema cache/i.test(error.message)
-    ) {
+    // Graceful fallback if 0003/0004 migrations have not been applied to Supabase yet
+    if (/column .* does not exist|schema cache|enquiries_status_check/i.test(error.message)) {
+      const sanitized = stripOptionalAdapterColumns(payload);
+      if (table === "enquiries" && sanitized.status === "awaiting_owner_followup") {
+        sanitized.status = "awaiting_owner_review";
+      }
       const retry = await supabase
         .from(table as string)
-        .insert(stripOptionalAdapterColumns(payload))
+        .insert(sanitized)
         .select()
         .single();
       if (!retry.error) {
@@ -187,13 +195,29 @@ export async function updateRow<T extends TableName>(
   }
 
   const supabase = createServiceSupabaseClient();
+  const patchPayload = patch as unknown as Record<string, unknown>;
   const { data, error } = await supabase
     .from(table as string)
-    .update(patch as unknown as Record<string, unknown>)
+    .update(patchPayload)
     .eq("id", id)
     .select()
     .single();
   if (error) {
+    if (/column .* does not exist|schema cache|enquiries_status_check/i.test(error.message)) {
+      const sanitized = stripOptionalAdapterColumns(patchPayload);
+      if (table === "enquiries" && sanitized.status === "awaiting_owner_followup") {
+        sanitized.status = "awaiting_owner_review";
+      }
+      const retry = await supabase
+        .from(table as string)
+        .update(sanitized)
+        .eq("id", id)
+        .select()
+        .single();
+      if (!retry.error) {
+        return retry.data as unknown as DatabaseState[T][number];
+      }
+    }
     throw new Error(`Supabase update failed for ${table}: ${error.message}`);
   }
   return data as unknown as DatabaseState[T][number];

@@ -119,6 +119,8 @@ export interface Product {
   name: string;
   category: string;
   description?: string | null;
+  tamil_caption?: string | null;
+  photo_url?: string | null;
   unit_price: number;
   standard_lead_days: number;
   sample_available: boolean;
@@ -168,9 +170,15 @@ export interface Enquiry {
   customer_id: string;
   product_id?: string | null;
   enquiry_code: string;
+  source?: "whatsapp" | "storefront";
+  consent_given?: boolean;
+  consent_timestamp?: string | null;
+  language?: "en" | "ta" | "tanglish";
+  finish?: string | null;
   status:
     | "enquiry_received"
     | "qualifying"
+    | "awaiting_owner_followup"
     | "awaiting_owner_review"
     | "quotation_sent"
     | "negotiation"

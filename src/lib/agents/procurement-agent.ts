@@ -31,8 +31,8 @@ function addDaysIso(days: number): string {
 }
 
 /**
- * Step 1: After PR approval, Procurement Agent creates an RFQ + selects up to 3 relevant suppliers
- * and requests owner approval before sending WhatsApp RFQs.
+ * Step 1: After PR approval, Procurement Agent creates an RFQ + selects ALL active suppliers
+ * tagged with the required material category (up to configurable cap) and requests owner approval.
  */
 export async function createRfqFromApprovedPr(params: {
   businessId: string;
@@ -59,7 +59,7 @@ export async function createRfqFromApprovedPr(params: {
     state.materials.filter((m) => matIds.has(m.id)).map((m) => m.category)
   );
 
-  // Select relevant suppliers matching categories (top 3 by reliability)
+  // Select ALL active suppliers tagged with the required material (configurable cap)
   const matchingSuppliers = state.suppliers
     .filter(
       (s) =>
@@ -68,7 +68,7 @@ export async function createRfqFromApprovedPr(params: {
         (neededCategories.size === 0 || s.categories.some((c) => neededCategories.has(c)))
     )
     .sort((a, b) => b.reliability_score - a.reliability_score)
-    .slice(0, 3);
+    .slice(0, cfg.procurement.rfqMaxSuppliers);
 
   const rfqNum = state.rfqs.length + 401;
   const itemDesc = prItems
@@ -137,19 +137,23 @@ export async function createRfqFromApprovedPr(params: {
   await insertRow("approvals", rfqApproval);
 
   const biz = state.businesses.find((b) => b.id === params.businessId);
-  await sendWhatsAppMessage({
-    businessId: params.businessId,
-    to: biz?.owner_phone ?? cfg.whatsapp.ownerPhone,
-    role: "owner",
-    body: `Approve sending ${rfq.rfq_number} (${rfq.title}) via WhatsApp to ${matchingSuppliers.length} suppliers?`,
-    buttons: [
-      { id: `APPROVE:${rfqApproval.id}`, title: "Approve" },
-      { id: `REVISE:${rfqApproval.id}`, title: "Revise" },
-      { id: `REJECT:${rfqApproval.id}`, title: "Reject" },
-    ],
-    relatedEntityType: "approvals",
-    relatedEntityId: rfqApproval.id,
-  });
+  try {
+    await sendWhatsAppMessage({
+      businessId: params.businessId,
+      to: biz?.owner_phone ?? cfg.whatsapp.ownerPhone,
+      role: "owner",
+      body: `Approve sending ${rfq.rfq_number} (${rfq.title}) via WhatsApp to ${matchingSuppliers.length} suppliers?`,
+      buttons: [
+        { id: `APPROVE:${rfqApproval.id}`, title: "Approve" },
+        { id: `REVISE:${rfqApproval.id}`, title: "Revise" },
+        { id: `REJECT:${rfqApproval.id}`, title: "Reject" },
+      ],
+      relatedEntityType: "approvals",
+      relatedEntityId: rfqApproval.id,
+    });
+  } catch (err) {
+    console.warn("RFQ owner alert non-fatal:", err instanceof Error ? err.message : err);
+  }
 
   return { rfq, recipients, rfqApproval };
 }
@@ -443,22 +447,92 @@ export async function compareAndRankQuotations(params: {
   };
   await insertRow("approvals", selectionApproval);
 
+  const briefingTable = formatOwnerBriefingTable(rfq.rfq_number, scores, normalizedRows);
+
   const biz = state.businesses.find((b) => b.id === params.businessId);
-  await sendWhatsAppMessage({
-    businessId: params.businessId,
-    to: biz?.owner_phone ?? cfg.whatsapp.ownerPhone,
-    role: "owner",
-    body: `${quotes.length} quotes received for ${rfq.rfq_number}. Top pick: ${winnerRow.supplier_name} (${winner.total_weighted_score}/100, INR ${winnerRow.total_landed_inr.toLocaleString("en-IN")}, ${winnerRow.lead_time_days}d). Approve supplier?`,
-    buttons: [
-      { id: `APPROVE:${selectionApproval.id}`, title: "Approve" },
-      { id: `REVISE:${selectionApproval.id}`, title: "Revise" },
-      { id: `REJECT:${selectionApproval.id}`, title: "Reject" },
-    ],
-    relatedEntityType: "approvals",
-    relatedEntityId: selectionApproval.id,
-  });
+  try {
+    await sendWhatsAppMessage({
+      businessId: params.businessId,
+      to: biz?.owner_phone ?? cfg.whatsapp.ownerPhone,
+      role: "owner",
+      body: `${briefingTable}\n\nApprove #1 ${winnerRow.supplier_name}?`,
+      buttons: [
+        { id: `APPROVE:${selectionApproval.id}`, title: "Approve" },
+        { id: `REVISE:${selectionApproval.id}`, title: "Revise" },
+        { id: `REJECT:${selectionApproval.id}`, title: "Reject" },
+      ],
+      relatedEntityType: "approvals",
+      relatedEntityId: selectionApproval.id,
+    });
+  } catch (err) {
+    console.warn("Owner briefing WhatsApp alert non-fatal:", err instanceof Error ? err.message : err);
+  }
 
   return { comparison, selectionApproval };
+}
+
+export function formatOwnerBriefingTable(
+  rfqNumber: string,
+  scores: Array<{ quotation_id: string; rank: number; total_weighted_score: number }>,
+  rows: Array<{
+    quotation_id: string;
+    supplier_name: string;
+    total_landed_inr: number;
+    lead_time_days: number;
+  }>
+): string {
+  const ordered = [...scores].sort((a, b) => a.rank - b.rank);
+  const lines = ordered.map((s) => {
+    const r = rows.find((row) => row.quotation_id === s.quotation_id);
+    if (!r) return null;
+    const tag = s.rank === 1 ? " [RECOMMENDED]" : "";
+    return `#${s.rank} ${r.supplier_name} | INR ${Math.round(r.total_landed_inr).toLocaleString("en-IN")} | ${r.lead_time_days}d | Score ${s.total_weighted_score.toFixed(1)}${tag}`;
+  });
+  const topRow = ordered[0] ? rows.find((r) => r.quotation_id === ordered[0].quotation_id) : null;
+  return [
+    `While you were away — ${rfqNumber} Quotes Summary:`,
+    ...lines.filter(Boolean),
+    topRow ? `Recommendation: Select ${topRow.supplier_name} (requires your approval).` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+export async function sendOwnerBriefingSummary(params: {
+  businessId: string;
+  rfqId?: string;
+}): Promise<{ summaryText: string; sent: boolean }> {
+  const cfg = getConfig();
+  const state = await getState();
+  const comparison = params.rfqId
+    ? [...state.quotation_comparisons].reverse().find((c) => c.rfq_id === params.rfqId)
+    : [...state.quotation_comparisons].reverse()[0];
+
+  if (!comparison) {
+    return { summaryText: "No supplier quotation comparisons available yet.", sent: false };
+  }
+  const rfq = state.rfqs.find((r) => r.id === comparison.rfq_id);
+  const scores = state.supplier_scores.filter((s) => s.comparison_id === comparison.id);
+  const summaryText = formatOwnerBriefingTable(
+    rfq?.rfq_number ?? "RFQ",
+    scores,
+    comparison.normalized_rows
+  );
+  const biz = state.businesses.find((b) => b.id === params.businessId);
+
+  try {
+    await sendWhatsAppMessage({
+      businessId: params.businessId,
+      to: biz?.owner_phone ?? cfg.whatsapp.ownerPhone,
+      role: "owner",
+      body: summaryText,
+      relatedEntityType: "quotation_comparisons",
+      relatedEntityId: comparison.id,
+    });
+    return { summaryText, sent: true };
+  } catch {
+    return { summaryText, sent: false };
+  }
 }
 
 /**

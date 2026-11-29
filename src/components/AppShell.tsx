@@ -13,6 +13,7 @@ import {
   MessageSquare,
   PlayCircle,
   RefreshCw,
+  ShoppingBag,
   ShoppingCart,
   Users,
   Wifi,
@@ -24,6 +25,7 @@ import { useState } from "react";
 const NAV_ITEMS = [
   { href: "/", label: "Overview", icon: Home },
   { href: "/inbox", label: "Inbox", icon: MessageSquare },
+  { href: "/shop", label: "Storefront", icon: ShoppingBag },
   { href: "/jobs", label: "Jobs", icon: ClipboardList },
   { href: "/approvals", label: "Approvals", icon: CheckSquare },
   { href: "/procurement", label: "Procurement", icon: ShoppingCart },

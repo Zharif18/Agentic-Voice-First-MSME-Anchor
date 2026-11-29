@@ -16,7 +16,13 @@ declare
   v_sup_a uuid := '55555555-5555-4555-8555-555555555501';
   v_sup_b uuid := '55555555-5555-4555-8555-555555555502';
   v_sup_c uuid := '55555555-5555-4555-8555-555555555503';
+  v_sup_d uuid := '55555555-5555-4555-8555-555555555504';
   v_prod_id uuid := '66666666-6666-4666-8666-666666666601';
+  v_prod_2 uuid := '66666666-6666-4666-8666-666666666602';
+  v_prod_3 uuid := '66666666-6666-4666-8666-666666666603';
+  v_prod_4 uuid := '66666666-6666-4666-8666-666666666604';
+  v_prod_5 uuid := '66666666-6666-4666-8666-666666666605';
+  v_prod_6 uuid := '66666666-6666-4666-8666-666666666606';
   v_mat_ply uuid := '77777777-7777-4777-8777-777777777701';
   v_mat_lam uuid := '77777777-7777-4777-8777-777777777702';
   v_mat_hinge uuid := '77777777-7777-4777-8777-777777777703';
@@ -65,21 +71,49 @@ begin
     '919811223344', 'rohan@apexcowork.in', 'Mumbai', '27AADCA9912M1Z2', now() - interval '2 hours'
   ) on conflict (id) do nothing;
 
-  -- 3 Suppliers
+  -- 4 Suppliers across 2 materials (plywood, laminate)
   insert into public.suppliers (id, business_id, name, contact_person, whatsapp_phone, email, city, distance_km, gstin, categories, reliability_score, past_experience_score, avg_lead_time_days, on_time_rate)
   values
     (v_sup_a, v_biz_id, 'Sahyadri Timber & Boards', 'Vikram Joshi', '919765432101', 'sales@sahyadritimber.in', 'Pune', 18, '27AABCS1111A1Z1', array['plywood','laminate'], 82, 80, 6, 84),
     (v_sup_b, v_biz_id, 'Deccan Plywood Depot', 'Imran Shaikh', '919765432102', 'quotes@deccanply.in', 'Chakan', 34, '27AABCD2222B1Z2', array['plywood','hardware'], 68, 70, 8, 72),
-    (v_sup_c, v_biz_id, 'Precision Wood & Hardware Co.', 'Ananya Nair', '919765432103', 'orders@precisionwood.in', 'Pimpri-Chinchwad', 14, '27AABCP3333C1Z3', array['plywood','laminate','hardware'], 94, 92, 3, 95)
+    (v_sup_c, v_biz_id, 'Precision Wood & Hardware Co.', 'Ananya Nair', '919765432103', 'orders@precisionwood.in', 'Pimpri-Chinchwad', 14, '27AABCP3333C1Z3', array['plywood','laminate','hardware'], 94, 92, 3, 95),
+    (v_sup_d, v_biz_id, 'Kaveri Laminates & Boards', 'Karthik Subramanian', '919765432104', 'sales@kaverilaminates.in', 'Bhosari', 9, '27AABCK4444D1Z4', array['plywood','laminate'], 88, 86, 4, 89)
   on conflict (id) do nothing;
 
-  -- 1 Core Product
-  insert into public.products (id, business_id, sku, name, category, description, unit_price, standard_lead_days, sample_available, sample_image_url, specs)
-  values (
-    v_prod_id, v_biz_id, 'TC-EXEC-DESK-01', 'Modular Teak Executive Workstation', 'Office Desks',
-    '18mm BWR marine ply core with Burma Teak matte laminate, cable grommet & soft-close pedestal.',
-    14500, 12, true, '/samples#teak-workstation', '{"dimensions":"1500x750x750mm","thickness":"18mm BWR","finish":"Burma Teak Matte"}'::jsonb
-  ) on conflict (id) do nothing;
+  -- 6 Furniture Products with images and Tamil captions
+  insert into public.products (id, business_id, sku, name, category, description, tamil_caption, photo_url, unit_price, standard_lead_days, sample_available, sample_image_url, specs)
+  values
+    (v_prod_id, v_biz_id, 'TC-EXEC-DESK-01', 'Modular Teak Executive Workstation', 'Office Desks',
+     '18mm BWR marine ply core with Burma Teak matte laminate, cable grommet & soft-close pedestal.',
+     '18மிமீ BWR மரைன் பிளை மற்றும் பர்மா தேக்கு மேட் லேமினேட் எக்ஸிக்யூட்டிவ் மேசை.',
+     '/products/teak-workstation.png', 14500, 12, true, '/products/teak-workstation.png',
+     '{"dimensions":"1500x750x750mm","thickness":"18mm BWR","finish":"Burma Teak Matte"}'::jsonb),
+    (v_prod_2, v_biz_id, 'TC-CONF-CRED-02', 'Modular Conference Credenza', 'Storage & Credenzas',
+     '3-door conference credenza with acoustic slatted fascia and soft-close SS 304 hinges.',
+     'சத்தம் குறைக்கும் ஸ்லாட்டட் முகப்பு மற்றும் SS 304 ஹிஞ்ச் கொண்ட 3-கதவு கிரெடன்சா.',
+     '/products/conference-credenza.png', 16200, 10, true, '/products/conference-credenza.png',
+     '{"dimensions":"1800x450x800mm","core":"18mm BWR","finish":"Walnut / Burma Teak Matte"}'::jsonb),
+    (v_prod_3, v_biz_id, 'TC-ACOUSTIC-POD-03', 'Acoustic 2-Seater Meeting Pod', 'Pods & Booths',
+     'Teak-framed privacy booth with acoustic felt panels and integrated power strip.',
+     'தேக்கு பிரேம் மற்றும் ஒலி தடுப்பு பேனல் கொண்ட 2-நபர் மீட்டிங் பாட்.',
+     '/products/ergonomic-pod.png', 34000, 14, true, '/products/ergonomic-pod.png',
+     '{"dimensions":"1400x1100x2100mm","core":"18mm BWR + Felt","finish":"Natural Teak & Charcoal"}'::jsonb),
+    (v_prod_4, v_biz_id, 'TC-BOARD-TBL-04', '8-Seater Boardroom Conference Table', 'Conference Tables',
+     '2400mm BWR ply boardroom table with concealed wire raceway and brushed steel legs.',
+     'மறைக்கப்பட்ட வயர் டிரே கொண்ட 8-நபர் தேக்கு கான்ஃபரன்ஸ் மேசை.',
+     '/products/boardroom-table.png', 48500, 15, true, '/products/boardroom-table.png',
+     '{"dimensions":"2400x1200x750mm","core":"25mm BWR","finish":"Burma Teak / Walnut"}'::jsonb),
+    (v_prod_5, v_biz_id, 'TC-LOCKER-05', '6-Door Office Storage Locker', 'Storage & Credenzas',
+     'Heavy-duty laminated office locker unit with numbered SS cam locks.',
+     'வலுவான லேமினேட் மற்றும் SS பூட்டு கொண்ட 6-கதவு அலுவலக லாக்கர்.',
+     '/products/storage-locker.png', 19800, 9, true, '/products/storage-locker.png',
+     '{"dimensions":"900x450x1800mm","core":"18mm BWR","finish":"Frost White & Teak"}'::jsonb),
+    (v_prod_6, v_biz_id, 'TC-RECEPT-06', 'Curved Teak Reception Counter', 'Reception & Front Office',
+     'Modular front-office reception desk with LED cove strip and dual-tier top.',
+     'LED விளக்கு மற்றும் இரட்டை அடுக்கு கொண்ட வளைந்த தேக்கு ரிசப்ஷன் கவுண்டர்.',
+     '/products/reception-desk.png', 38000, 14, true, '/products/reception-desk.png',
+     '{"dimensions":"2100x750x1050mm","core":"18mm BWR","finish":"Burma Teak Matte"}'::jsonb)
+  on conflict (id) do nothing;
 
   -- 3 Materials
   insert into public.materials (id, business_id, code, name, category, unit, standard_unit_cost, reorder_level, hsn_code, gst_rate)

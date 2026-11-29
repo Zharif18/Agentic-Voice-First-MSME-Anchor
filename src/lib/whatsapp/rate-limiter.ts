@@ -5,6 +5,7 @@ export interface RateLimitCheckInput {
   messages: WhatsAppMessage[];
   maxPerHour: number;
   maxPerRecipientPerDay: number;
+  exemptPhones?: string[];
   nowMs?: number;
 }
 
@@ -57,13 +58,18 @@ export function evaluateBaileysRateLimit(input: RateLimitCheckInput): RateLimitC
     };
   }
 
+  const exemptSet = new Set(
+    (input.exemptPhones ?? []).map((p) => p.replace(/[^\d]/g, "")).filter(Boolean)
+  );
+  const isExemptFromDailyCap = exemptSet.has(normalizedPhone);
+
   const recipientDailyCount = baileysOutbound.filter(
     (m) =>
       m.counterparty_phone.replace(/[^\d]/g, "") === normalizedPhone &&
       new Date(m.message_timestamp ?? m.created_at).getTime() >= oneDayAgo
   ).length;
 
-  if (recipientDailyCount >= input.maxPerRecipientPerDay) {
+  if (!isExemptFromDailyCap && recipientDailyCount >= input.maxPerRecipientPerDay) {
     return {
       allowed: false,
       reason: `Baileys daily limit reached for +${normalizedPhone} (${recipientDailyCount}/${input.maxPerRecipientPerDay} messages/day).`,

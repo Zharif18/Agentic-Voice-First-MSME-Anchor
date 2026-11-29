@@ -1,98 +1,100 @@
-import Link from "next/link";
-import { ArrowLeft, CheckCircle2, Factory } from "lucide-react";
+"use client";
 
-const SAMPLES = [
-  {
-    id: "teak-workstation",
-    sku: "TC-EXEC-DESK-01",
-    name: "Modular Teak Executive Workstation",
-    price: "INR 14,500 / unit",
-    dimensions: "1500 x 750 x 750 mm",
-    specs: [
-      "18mm ISI-710 BWR Marine Plywood Core",
-      "1mm Burma Teak Matte Anti-Scratch Laminate",
-      "Integrated Aluminium Flip-Top Cable Grommet",
-      "3-Drawer Pedestal with SS 304 Soft-Close Channels",
-    ],
-    swatchColor: "bg-amber-800",
-    swatchLabel: "Burma Teak Matte",
-  },
-  {
-    id: "conference-credenza",
-    sku: "TC-CONF-CRED-02",
-    name: "Modular Conference Credenza",
-    price: "INR 16,200 / unit",
-    dimensions: "1800 x 450 x 800 mm",
-    specs: [
-      "18mm BWR Marine Plywood Structural Body",
-      "Acoustic Slatted Fascia with Matte Walnut/Teak Finish",
-      "6x SS 304 Soft-Close Concealed Hinges",
-      "Adjustable Internal Shelving + Levelling Glides",
-    ],
-    swatchColor: "bg-stone-700",
-    swatchLabel: "Smoked Walnut & Teak",
-  },
-];
+import Link from "next/link";
+import { formatInr, useAnchorState } from "@/components/useAnchorState";
+import { ArrowLeft, CheckCircle2, Factory, ShoppingBag } from "lucide-react";
 
 export default function SamplesGalleryPage() {
+  const { state, loading } = useAnchorState();
+  const products = state?.products ?? [];
+
   return (
     <div className="min-h-screen bg-slate-50 py-8 px-4">
-      <div className="max-w-4xl mx-auto space-y-6">
-        <div className="flex items-center justify-between">
+      <div className="max-w-5xl mx-auto space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <div className="h-9 w-9 rounded-lg bg-emerald-600 flex items-center justify-center text-white">
               <Factory className="w-5 h-5" />
             </div>
             <div>
               <h1 className="font-bold text-lg text-slate-900">
-                TeakCraft Modular Furniture — Sample & Spec Gallery
+                TeakCraft Modular Furniture — Sample &amp; Spec Gallery
               </h1>
               <p className="text-xs text-slate-500">
-                Bhosari MIDC, Pune • Physical laminate + ply swatch boxes dispatched within 24 hours
+                Bhosari MIDC, Pune • Live catalog from Supabase products table
               </p>
             </div>
           </div>
-          <Link
-            href="/"
-            className="text-xs font-medium text-slate-600 hover:text-slate-900 inline-flex items-center gap-1"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" /> Dashboard
-          </Link>
+          <div className="flex items-center gap-3 text-xs">
+            <Link
+              href="/shop"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-medium"
+            >
+              <ShoppingBag className="w-3.5 h-3.5" /> Storefront
+            </Link>
+            <Link
+              href="/"
+              className="font-medium text-slate-600 hover:text-slate-900 inline-flex items-center gap-1"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" /> Dashboard
+            </Link>
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {SAMPLES.map((s) => (
-            <div
-              key={s.id}
-              id={s.id}
-              className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm"
-            >
-              <div className={`h-40 ${s.swatchColor} p-5 flex flex-col justify-between text-white`}>
-                <span className="self-start text-[11px] font-mono px-2 py-0.5 rounded bg-black/30">
-                  {s.sku}
-                </span>
-                <div>
-                  <div className="text-xs opacity-80">Finish Swatch: {s.swatchLabel}</div>
-                  <div className="font-bold text-lg">{s.name}</div>
+        {loading ? (
+          <div className="p-8 text-center text-sm text-slate-500">Loading sample gallery...</div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {products.map((p) => {
+              const imgSrc = p.photo_url || p.sample_image_url || "/products/teak-workstation.png";
+              const specEntries = Object.entries(p.specs ?? {});
+              return (
+                <div
+                  key={p.id}
+                  id={p.sku.toLowerCase()}
+                  className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm flex flex-col justify-between"
+                >
+                  <div>
+                    <div className="h-44 bg-slate-900 overflow-hidden relative">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={imgSrc} alt={p.name} className="w-full h-full object-cover" />
+                      <span className="absolute top-2.5 left-2.5 text-[10px] font-mono px-2 py-0.5 rounded bg-black/60 text-white">
+                        {p.sku}
+                      </span>
+                    </div>
+                    <div className="p-4 space-y-2.5">
+                      <div className="flex items-center justify-between text-sm">
+                        <span className="font-bold text-slate-900">{p.name}</span>
+                      </div>
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-bold text-emerald-700">{formatInr(p.unit_price)} / unit</span>
+                        <span className="text-slate-500">Lead: {p.standard_lead_days}d</span>
+                      </div>
+                      <p className="text-xs text-slate-600">{p.description}</p>
+                      {p.tamil_caption && (
+                        <p className="text-xs text-emerald-900 bg-emerald-50 p-2 rounded border border-emerald-100">
+                          {p.tamil_caption}
+                        </p>
+                      )}
+                      {specEntries.length > 0 && (
+                        <ul className="space-y-1 text-[11px] text-slate-700 pt-1">
+                          {specEntries.map(([k, v]) => (
+                            <li key={k} className="flex items-start gap-1.5">
+                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                              <span>
+                                <strong className="capitalize">{k}:</strong> {String(v)}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  </div>
                 </div>
-              </div>
-              <div className="p-4 space-y-3">
-                <div className="flex items-center justify-between text-sm">
-                  <span className="font-bold text-emerald-700">{s.price}</span>
-                  <span className="text-xs text-slate-500">{s.dimensions}</span>
-                </div>
-                <ul className="space-y-1.5 text-xs text-slate-700">
-                  {s.specs.map((sp) => (
-                    <li key={sp} className="flex items-start gap-1.5">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
-                      {sp}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </div>
-          ))}
-        </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );

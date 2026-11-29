@@ -611,12 +611,14 @@ export class BaileysAdapter implements WhatsAppChannelAdapter {
     const chatId = toIndividualJid(params.to);
 
     // 3. Enforce rate limits (max 10/hr & max 3/recipient/day) & block group broadcasts
+    // Exempt OWNER_WHATSAPP_PHONE from per-recipient daily cap; keep caps for customers & suppliers
     const dbState = await getState();
     const rateCheck = evaluateBaileysRateLimit({
       recipientPhone: params.to,
       messages: dbState.whatsapp_messages,
       maxPerHour: cfg.whatsapp.baileys.maxOutboundPerHour,
       maxPerRecipientPerDay: cfg.whatsapp.baileys.maxOutboundPerRecipientPerDay,
+      exemptPhones: [cfg.whatsapp.ownerPhone, dbState.businesses[0]?.owner_phone ?? ""],
     });
     if (!rateCheck.allowed) {
       throw new Error(rateCheck.reason || "Baileys rate limit exceeded.");

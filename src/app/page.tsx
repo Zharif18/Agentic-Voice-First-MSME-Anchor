@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { AppShell } from "@/components/AppShell";
+import { OwnerVoiceBar } from "@/components/OwnerVoiceBar";
 import { formatInr, formatTimeAgo, JOB_STATE_LABELS, useAnchorState } from "@/components/useAnchorState";
 import {
   AlertTriangle,
@@ -10,7 +11,9 @@ import {
   Clock,
   MessageSquare,
   PlayCircle,
+  Send,
   ShieldCheck,
+  Volume2,
   Wifi,
 } from "lucide-react";
 import { useState } from "react";
@@ -23,6 +26,49 @@ export default function OverviewPage() {
   const pendingApprovals = state?.approvals.filter((a) => a.status === "pending") ?? [];
   const shortages = state?.job_materials.filter((jm) => jm.shortage_qty > 0) ?? [];
   const waConn = state?.whatsapp_connections[0];
+  const latestComparison = state?.quotation_comparisons
+    ? [...state.quotation_comparisons].reverse()[0]
+    : undefined;
+  const latestScores = latestComparison
+    ? (state?.supplier_scores ?? [])
+        .filter((s) => s.comparison_id === latestComparison.id)
+        .sort((a, b) => a.rank - b.rank)
+    : [];
+  const latestRfq = latestComparison
+    ? state?.rfqs.find((r) => r.id === latestComparison.rfq_id)
+    : undefined;
+
+  function playBriefingSpeech() {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+      setToast("Speech synthesis is not supported in this browser.");
+      return;
+    }
+    if (!latestComparison) return;
+    window.speechSynthesis.cancel();
+    const topScore = latestScores[0];
+    const topRow = latestComparison.normalized_rows.find(
+      (r) => r.quotation_id === topScore?.quotation_id
+    );
+    const spoken = `While you were away, ${latestComparison.normalized_rows.length} supplier quotes arrived for ${
+      latestRfq?.rfq_number ?? "your RFQ"
+    }. ${
+      topRow
+        ? `Top recommendation is ${topRow.supplier_name}, total landed rupees ${Math.round(
+            topRow.total_landed_inr
+          )}, delivery in ${topRow.lead_time_days} days.`
+        : ""
+    } Your explicit approval is required before selecting a supplier or creating a purchase order.`;
+    const utter = new SpeechSynthesisUtterance(spoken);
+    utter.lang = "en-IN";
+    window.speechSynthesis.speak(utter);
+  }
+
+  async function sendBriefingToWhatsApp() {
+    const res = await fetch("/api/owner/briefing", { method: "POST" });
+    const json = await res.json();
+    setToast(json.sent ? "Briefing summary sent to owner WhatsApp." : json.summaryText || "Prepared briefing.");
+    await refresh();
+  }
 
   async function handleQuickApprove(approvalId: string, decision: "approve" | "reject") {
     setBusyId(approvalId);
@@ -120,6 +166,81 @@ export default function OverviewPage() {
             </Link>
           </div>
         </div>
+
+        {/* Owner Push-to-Talk Voice Command */}
+        <OwnerVoiceBar
+          enquiries={state?.enquiries ?? []}
+          customers={state?.customers ?? []}
+          onCompleted={refresh}
+        />
+
+        {/* While You Were Away — Owner Briefing Card */}
+        {latestComparison && (
+          <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-semibold text-sm text-slate-900">
+                  While you were away — Supplier Quotes Briefing ({latestRfq?.rfq_number ?? "RFQ"})
+                </h2>
+                <p className="text-xs text-slate-600">{latestComparison.summary}</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={playBriefingSpeech}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold"
+                >
+                  <Volume2 className="w-3.5 h-3.5 text-emerald-400" /> Play
+                </button>
+                <button
+                  type="button"
+                  onClick={sendBriefingToWhatsApp}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-medium"
+                >
+                  <Send className="w-3.5 h-3.5" /> Send to WhatsApp
+                </button>
+              </div>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left">
+                <thead className="text-slate-500 border-b border-slate-200">
+                  <tr>
+                    <th className="py-1.5 pr-3">Rank</th>
+                    <th className="py-1.5 pr-3">Supplier</th>
+                    <th className="py-1.5 pr-3">Landed Cost</th>
+                    <th className="py-1.5 pr-3">Delivery</th>
+                    <th className="py-1.5">Recommendation</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {latestScores.map((sc) => {
+                    const row = latestComparison.normalized_rows.find(
+                      (r) => r.quotation_id === sc.quotation_id
+                    );
+                    if (!row) return null;
+                    return (
+                      <tr key={sc.id} className={sc.rank === 1 ? "bg-emerald-50/50 font-medium" : ""}>
+                        <td className="py-2 pr-3 font-bold">#{sc.rank}</td>
+                        <td className="py-2 pr-3">{row.supplier_name}</td>
+                        <td className="py-2 pr-3">{formatInr(row.total_landed_inr)}</td>
+                        <td className="py-2 pr-3">{row.lead_time_days} days</td>
+                        <td className="py-2">
+                          {sc.rank === 1 ? (
+                            <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[11px] font-semibold">
+                              Recommended (Needs Approval)
+                            </span>
+                          ) : (
+                            <span className="text-slate-500">{sc.rationale}</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
 
         {/* KPI Grid */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">

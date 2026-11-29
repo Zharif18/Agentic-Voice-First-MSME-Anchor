@@ -82,5 +82,8 @@ export function getConfig() {
       geminiApiKey: process.env.GEMINI_API_KEY ?? "",
     },
     cronSecret: process.env.CRON_SECRET ?? "dev-cron-secret-change-me",
+    procurement: {
+      rfqMaxSuppliers: Math.max(1, parseInt(process.env.RFQ_MAX_SUPPLIERS ?? "25", 10) || 25),
+    },
   };
 }

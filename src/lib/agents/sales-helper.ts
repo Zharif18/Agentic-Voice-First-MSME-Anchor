@@ -8,6 +8,7 @@ export async function extractSalesExtractionWithWrapper(
   return extractSalesEnquiryWithLlm(message, {
     product_name: enquiry?.product_name,
     quantity: enquiry?.quantity,
+    finish: enquiry?.finish,
     specifications: enquiry?.specifications,
     deadline: enquiry?.deadline,
     delivery_location: enquiry?.delivery_location,
