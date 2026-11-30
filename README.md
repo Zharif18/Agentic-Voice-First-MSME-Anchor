@@ -100,6 +100,12 @@ cp .env.example .env.local
 npm run dev
 ```
 
+Or run everything in one command with Docker (no `.env` or API keys required):
+
+```bash
+docker compose up --build
+```
+
 Open `http://localhost:3000`.
 
 ## Screenshot Index (Pages 1–12)
