@@ -1,6 +1,6 @@
 # SME Anchor
 
-> Voice-first, WhatsApp-native operations platform for Indian manufacturing MSMEs.
+> Voice-first, WhatsApp-native operations platform for manufacturing MSMEs.
 
 ## 1. What it does
 
