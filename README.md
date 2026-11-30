@@ -1,152 +1,158 @@
-# SME Anchor — Voice-First & WhatsApp-Native Operations Platform for Indian MSMEs
+# SME Anchor
 
-> **Run an entire manufacturing order cycle — customer enquiry to BOM shortage detection, supplier RFQs, landed-cost quote ranking, and Purchase Orders — in English, Tamil (தமிழ்), or Tanglish by voice and WhatsApp, with strict human-in-the-loop owner approvals.**
+> Voice-first, WhatsApp-native operations platform for Indian manufacturing MSMEs.
 
----
+## 1. What it does
 
-## Why SME Anchor?
+SME Anchor is a standalone, voice-first, WhatsApp-native operations system built for Indian manufacturing MSMEs (demonstrated on TeakCraft Modular Furniture Pvt. Ltd., Pune MIDC, backed by 33 Supabase PostgreSQL tables). It converts unstructured buyer WhatsApp messages into 3-item Bills of Materials (BOM), Available-to-Promise (ATP) stock calculations, shortage Purchase Requisitions (PR), multi-supplier RFQs with zero-login mobile quote links (`/quote/[token]`), and ranked landed-cost vendor comparisons—while enforcing idempotent owner approval gates and a 22-state immutable audit trail before any external commitment executes.
 
-Over 63 million Indian MSMEs coordinate sales, production, and raw-material purchasing through scattered WhatsApp chats, voice notes, and spreadsheets. Traditional ERPs fail on the factory floor because owners make decisions while walking the shopfloor, while fully autonomous AI bots are too risky when a single unapproved discount or wrong Purchase Order hurts cash flow.
+## 2. Key features
 
-**SME Anchor** bridges this gap with a **bilingual voice + WhatsApp-first command system** (demonstrated for **TeakCraft Modular Furniture Pvt. Ltd., Pune MIDC**):
+- **WhatsApp intake with Groq-powered message classification and auto-reply:** Extracts product, quantity, specs, deadline, city, and budget using `llama-3.3-70b-versatile` (with deterministic fallback), sends `/samples` links within the 24-hour window, schedules follow-ups, and alerts the owner across 3 adapters (`simulation`, `meta`, `baileys`).
 
-- **Speak naturally in English, Tamil, or Tanglish:** Powered by **Sarvam AI (`saaras:v4`)** as primary Speech-to-Text with automatic **Groq Whisper (`whisper-large-v3`)** fallback and **Gemini Live** streaming support.
-- **Agents draft; the owner decides:** 5 specialized agents qualify enquiries, calculate Bills of Materials (BOM) and Available-to-Promise (ATP) stock shortages, broadcast RFQs, and rank supplier quotes—but **never** confirm orders, dispatch RFQs, pick vendors, or issue POs without explicit owner approval (via voice confirmation or one-tap UI/WhatsApp approval).
-- **Zero-login supplier portal:** Vendors receive cryptographic WhatsApp links (`/quote/[token]`) and submit structured pricing, freight, GST, MOQ, and lead time from any phone browser.
+![Inbox](docs/screenshots/inbox.png)
+*Customer inbox (`/inbox`) showing qualified leads (`ENQ-2026-102`, `ENQ-2026-101`), delivery locations, estimated order values, and latest WhatsApp status.*
 
----
+- **BOM expansion, ATP calculation, and shortage PR generation:** On owner order confirmation, creates a Work Order (`jobs`), expands the 3-material BOM with wastage margins, computes `ATP = max(0, on_hand - reserved) + incoming`, reserves free stock, and raises a shortage PR when net stock is insufficient.
 
-## Live Application Walkthrough
+![Job Detail](docs/screenshots/job-detail.png)
+*Job detail (`/jobs/[id]`) displaying the 3-material BOM, ATP balance (`-41 sheet` shortage on `18mm BWR Marine Plywood`), PR/RFQ/PO status, and manufacturing timeline.*
 
-### 1. Executive Command Center & Bilingual Voice Control (`/`)
-Real-time KPIs, `"While You Were Away"` spoken/written executive briefings, ranked supplier recommendations, and the **Owner Voice Command Center** supporting `en-IN` and `ta-IN` plus a global floating voice bar on every page.
+- **Multi-supplier RFQ broadcast with zero-login quote links:** Selects up to 3 relevant suppliers by material category and reliability, dispatches cryptographic `/quote/[token]` WhatsApp links after owner approval, and captures structured vendor pricing with attachment uploads.
+- **Landed-cost quote normalization:** Normalizes base unit price, freight, 18% GST, MOQ excess overage, lead time, factory distance, and on-time reliability to rank suppliers transparently and draft a Purchase Order plus 3-way PO–GRN–Invoice matching.
 
-![Executive Command Center](docs/screenshots/executive-command.png)
+![Supplier Quote Form](docs/screenshots/quote-token.png)
+*Mobile zero-login supplier quote submission form (`/quote/[token]`) capturing unit price, freight, 18% GST, lead time, MOQ, and payment terms.*
 
-### 2. Bilingual Public Storefront (`/shop`)
-Commercial catalog with English + Tamil product specifications, factory lead times, and instant WhatsApp-connected `"I'm Interested"` enquiry capture.
+- **Immutable audit trail with idempotent approval gates:** Hard-gates PR approval, RFQ dispatch, supplier selection, PO issuance, and payment release through `approval-agent.ts` using idempotency keys and append-only `audit_events`.
 
-![Public Storefront](docs/screenshots/storefront.png)
+![Audit Log](docs/screenshots/audit.png)
+*Immutable compliance ledger and WhatsApp wire log (`/audit`) showing state transitions, actor signatures, and inbound/outbound message records.*
 
-### 3. Customer Leads & WhatsApp Sales Pipeline (`/inbox`)
-Inbound WhatsApp and storefront enquiries qualified by the Sales Agent, tracking conversation state inside the 24-hour customer service window and converting confirmed leads into tracked factory jobs.
+- **Voice-first interface supporting English, Tamil, and Tanglish:** Supports Push-to-Talk (`en-IN` / `ta-IN` / `auto`), typed fallback commands, and bidirectional live voice across 14 Zod-validated intents and 16 page UI actions (such as supplier chat filtering).
 
-![Customer Leads & Inquiries](docs/screenshots/whatsapp-inbox.png)
+## 3. Tech stack
 
-### 4. Inventory & ATP Shortage Detection (`/inventory`)
-Computes `Available-to-Promise = On Hand - Reserved + Incoming PO` across raw materials, flags immediate BOM shortages (e.g., `18mm BWR Marine Plywood`), and auto-drafts Purchase Requisitions.
+| Layer | Technology |
+| --- | --- |
+| Frontend | Next.js 15 (`15.5.29`), React 19, TypeScript (`5.8.2`), Tailwind CSS |
+| Backend | Next.js API routes, Node.js |
+| Database | Supabase (PostgreSQL 33 tables + RLS, Auth, Storage) |
+| LLM | Groq (`llama-3.3-70b-versatile`) with deterministic fallback |
+| STT | Sarvam Saaras v4 (`saaras:v4`, primary), Groq Whisper (`whisper-large-v3`, fallback) |
+| Conversational voice | Gemini Live API (WebSocket, bidirectional) with `groq-loop` fallback |
+| WhatsApp | Simulation / Meta Cloud API / Baileys (3-adapter `WhatsAppChannelAdapter`) |
+| Testing | Vitest (`3.0.9`), Zod (`3.24.2`) |
 
-![Inventory & ATP Management](docs/screenshots/inventory-atp.png)
+## 4. Voice architecture
 
-### 5. Procurement, Suppliers & RFQ Hub (`/procurement`)
-Vendor directory with historical reliability and lead times, voice-filterable WhatsApp interaction previews (`"Filter Chat"`), active RFQ comparisons normalized across landed cost, freight, GST, and MOQ excess, and PO issuance.
-
-![Procurement & Supplier Management](docs/screenshots/procurement-rfq.png)
-
-### 6. Human-in-the-Loop Governance & Owner Approvals (`/approvals`)
-Every consequential write action (`PR`, `RFQ Dispatch`, `Supplier Selection`, `Purchase Order`) enters a gated, idempotent approval queue with `Approve & Dispatch`, `Request Revision`, and `Reject` actions—matching the voice confirmation gate.
-
-![Owner Approval Inbox](docs/screenshots/owner-approvals.png)
-
-### 7. Voice Benchmark & Multilingual STT Lab (`/voice-test`)
-Live testing workbench at `/voice-test` to record audio up to 30 seconds, inspect side-by-side `Auto`, `English`, and `Tamil` decoding latency, and verify Zod-validated intent classification.
-
-![Voice STT Lab](docs/screenshots/voice-stt-lab.png)
-
----
-
-## System Architecture
-
-```mermaid
-flowchart TB
-  OwnerVoice["Owner Voice Layer\n(Push-to-Talk & Floating Mic • Auto / en-IN / ta-IN)"] -->|"Audio Upload"| STT["/api/voice/transcribe\nSarvam AI (saaras:v4) -> Groq Whisper Fallback"]
-  STT -->|"Transcript"| Intent["/api/voice/intent\nGroq LLM (Zod Strict Schema) + Fuzzy UI Actions"]
-  OwnerVoice -.->|"Live Mode (Optional)"| GeminiLive["Gemini Live WebSocket\n(/api/voice/live-token + /api/voice/tool)"]
-
-  Cust["Customer WhatsApp / /shop"] <-->|"Meta Cloud API / Baileys / Simulation"| Webhook["/api/webhooks/whatsapp"]
-  Supplier["Supplier Mobile Browser\n(/quote/[token], No Login)"] -->|"Structured Quote + GST + Freight"| QuoteAPI["/api/quotes/[token]"]
-
-  Intent --> Orchestrator
-  GeminiLive --> Orchestrator
-  Webhook --> Orchestrator
-  QuoteAPI --> Orchestrator
-
-  subgraph Orchestrator["5 Modular Human-in-the-Loop Agents"]
-    SA["Sales Agent\nEnquiry Qualification & Replies"]
-    PA["Planning Agent\nJob & BOM Generation"]
-    IA["Inventory Agent\nATP & Shortage PRs"]
-    PrA["Procurement Agent\nRFQs, Normalized Scoring, POs, 3-Way Match"]
-    AA["Approval Agent\nIdempotent Owner Gates & Audit"]
-  end
-
-  Orchestrator <--> Store["Dual-Mode Persistence\nSupabase PostgreSQL + RLS OR Local Demo Store"]
+```text
+Mic -> VAD -> Sarvam STT -> Gemini Live (tools) -> Approval gate -> Action -> Audit log
 ```
 
----
+1. **Mic & VAD:** Browser captures push-to-talk WAV (capped at 30s / 25 MB) or 16 kHz PCM stream with voice activity detection (`GlobalVoiceController`).
+2. **Sarvam STT:** `/api/voice/transcribe` routes audio to Sarvam `saaras:v4` (`auto` / `en-IN` / `ta-IN`) over `node:https`, failing over automatically to Groq `whisper-large-v3` on error.
+3. **Gemini Live / Intent Tools:** Bidirectional Gemini Live WebSocket (`/api/voice/live-token` + `/api/voice/tool`) or `/api/voice/intent` resolves read queries immediately and maps write requests to `propose_*` tools.
+4. **Approval Gate:** Write actions (`confirm_order`, `send_rfq`, `approve_supplier`, `issue_po`) create a single pending confirmation card with an idempotency key and **never** execute until explicit owner confirmation (`"yes"` / `"confirm"` / `"ஆமா"` / `"சரி"` or tap).
+5. **Action & Audit Log:** Confirmed writes trigger the backend domain agent (`close-sale`, `procurement-agent`, `approval-agent`), emit UI navigation/refresh events, and append an immutable `audit_events` row.
 
-## Key Engineering Highlights
+![Voice Test Lab](docs/screenshots/voice-test.png)
+*Multilingual Voice Benchmark & STT Lab (`/voice-test`) with `Auto`, `en`, and `ta` decoding comparison and Tanglish/Tamil intent test phrases.*
 
-| Capability | Implementation |
-| --- | --- |
-| **Multilingual Voice Pipeline** | [`src/lib/voice/sarvam-adapter.ts`](src/lib/voice/sarvam-adapter.ts) & [`src/lib/voice/speech-adapter.ts`](src/lib/voice/speech-adapter.ts) — Primary Sarvam AI (`saaras:v4`) with resilient `node:https` transport + automatic failover to Groq `whisper-large-v3`. |
-| **Strict Intent & UI Action Router** | [`src/lib/voice/intent-router.ts`](src/lib/voice/intent-router.ts) & [`src/lib/voice/ui-actions.ts`](src/lib/voice/ui-actions.ts) — 14 fixed Zod-validated actions + 16 page UI actions with Levenshtein fuzzy matching for phonetic slips (e.g., supplier chat filtering, tab switching, navigation). |
-| **Confirmation & Idempotency Gates** | [`src/lib/voice/live-tools.ts`](src/lib/voice/live-tools.ts) & [`src/lib/agents/approval-agent.ts`](src/lib/agents/approval-agent.ts) — Write operations (`confirm_order`, `send_rfq`, `approve_supplier`, `issue_po`) create a single pending confirmation card and execute only after explicit voice (`yes` / `confirm` / `ஆமா` / `சரி`) or tap confirmation. |
-| **Normalized Procurement Scoring** | [`src/lib/domain/calculations.ts`](src/lib/domain/calculations.ts) — Compares vendor quotes fairly across unit price, freight, GST, MOQ overage cost, lead time, and delivery reliability, backed by 3-way PO–GRN–Invoice matching. |
-| **Zero-Config Demo + Production DB** | [`src/lib/db/store.ts`](src/lib/db/store.ts) & [`supabase/migrations/`](supabase/migrations) — Works offline with `.demo-store.json` or live against Supabase PostgreSQL (with RLS, Storage, and Edge Functions). |
+![Floating Voice and Live Captions](docs/screenshots/voice-floating-captions.png)
+*Executive dashboard (`/`) showing the bottom-right floating voice bar (`Auto | EN | தமிழ்`), active Sarvam STT transcript card, and bottom live captions.*
 
----
+## 5. Additional Operations & Governance Screens
 
-## Quick Start (Local)
+![Login](docs/screenshots/login.png)
+*Supabase Auth owner login (`/login`) with one-click Demo Mode entry.*
 
-### 1. Run Immediately in Demo Mode
+![Jobs Lifecycle](docs/screenshots/jobs.png)
+*Production Jobs board (`/jobs`) tracking active work orders across the 22-state manufacturing lifecycle and material shortage alerts.*
+
+![Procurement](docs/screenshots/procurement.png)
+*Procurement & Supplier Management (`/procurement`) displaying the supplier directory, voice-filterable WhatsApp chat (`Filter Chat`), and RFQ quote rankings.*
+
+![Inventory](docs/screenshots/inventory.png)
+*Inventory & ATP ledger (`/inventory`) showing on-hand stock, job reservations, incoming POs, and net shortages (`Fill 18 sheet!`).*
+
+![Suppliers](docs/screenshots/suppliers.png)
+*Verified Supplier CRM (`/suppliers`) tracking GSTINs, factory distance, average lead days, and on-time reliability scores.*
+
+![Approvals](docs/screenshots/approvals.png)
+*Governance & Owner Approval Inbox (`/approvals`) with idempotency keys and one-tap `Approve & Dispatch`, `Request Revision`, and `Reject` controls.*
+
+## 6. Setup
+
 ```bash
+git clone <repo-url>
+cd Agentic-Voice-First-SME-Anchor
 npm install
 cp .env.example .env.local
-npm run dev
-```
-Open `http://localhost:3000`:
-- Works out of the box with pre-seeded **TeakCraft Modular Furniture** data (`DEMO_MODE=true`).
-- Visit `http://localhost:3000/demo` for the automated end-to-end walkthrough, or `http://localhost:3000/voice-test` to test English / Tamil / Tanglish voice commands.
-
-### 2. Enable AI Voice & LLM Providers
-Configure server-side keys in `.env.local` (never exposed to browser bundles):
-```env
-# Primary Speech-to-Text (Sarvam AI -> automatic Groq Whisper fallback)
-STT_PROVIDER=sarvam
-SARVAM_API_KEY=your-sarvam-api-key
-
-# LLM Intent Router & Sales Agent + Whisper Fallback
-LLM_PROVIDER=groq
-LLM_MODEL=llama-3.3-70b-versatile
-GROQ_API_KEY=your-groq-api-key
-
-# Voice Mode: groq-loop | gemini-live
-VOICE_ENGINE=groq-loop
-GEMINI_API_KEY=your-gemini-api-key
 ```
 
-### 3. Connect Supabase (Optional Live PostgreSQL)
-1. Create a free project on [Supabase](https://supabase.com/).
-2. Run the SQL migrations in `supabase/migrations/` (`0001_initial_schema.sql` through `0004_storefront_tamil_voice.sql`) and optionally `supabase/seed.sql`.
-3. Set `DEMO_MODE=false`, `NEXT_PUBLIC_DEMO_MODE=false`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` in `.env.local`.
-
-### 4. WhatsApp Channels & Deployment Notes
-- **Simulation / Meta Cloud API (`WHATSAPP_PROVIDER=simulation` or `meta`):** Fully compatible with free serverless hosting on **Vercel + Supabase** (set `DEMO_MODE=false` and `BAILEYS_ENABLED=false`).
-- **Baileys Live WhatsApp Web (`WHATSAPP_PROVIDER=baileys`):** Requires a long-running Node.js process (`npm start` locally or on a container/VM host) to keep its persistent `WASocket` WebSocket connected.
-
----
-
-## Verification & Test Suite
+1. Fill your API keys (`GROQ_API_KEY`, `SARVAM_API_KEY`, and optionally `GEMINI_API_KEY`) in `.env.local`.
+2. For zero-config local seeding, keep `DEMO_MODE=true` (uses `.demo-store.json`).
+3. For PostgreSQL persistence, set `DEMO_MODE=false`, configure Supabase keys below, and run `supabase/migrations/0001_initial_schema.sql` through `0004_storefront_tamil_voice.sql` (plus optional `supabase/seed.sql`).
+4. Start the local dev server:
 
 ```bash
-npm test        # 66 Vitest tests across 5 suites (voice intent, confirmation gating, Baileys, storefront, core flows)
-npm run typecheck
-npm run lint
-npm run build
+npm run dev
 ```
 
----
+Open `http://localhost:3000`.
 
-## Additional Documentation
-- [One-Page Product Narrative](docs/PRODUCT_NARRATIVE.md)
-- [90-Second Live Demo Script](docs/DEMO_SCRIPT.md)
+## Screenshot Index (Pages 1–12)
+
+| # | Route | View Captured | File |
+| --- | --- | --- | --- |
+| 1 | `/login` | Supabase Auth owner login + Demo Mode link | [`docs/screenshots/login.png`](docs/screenshots/login.png) |
+| 2 | `/inbox` | Customer leads & WhatsApp intake list | [`docs/screenshots/inbox.png`](docs/screenshots/inbox.png) |
+| 3 | `/jobs` | 22-state manufacturing lifecycle board | [`docs/screenshots/jobs.png`](docs/screenshots/jobs.png) |
+| 4 | `/jobs/[id]` | 3-material BOM, ATP & shortage PR view | [`docs/screenshots/job-detail.png`](docs/screenshots/job-detail.png) |
+| 5 | `/procurement` | Supplier directory, RFQ list & quote comparison | [`docs/screenshots/procurement.png`](docs/screenshots/procurement.png) |
+| 6 | `/quote/[token]` | Mobile zero-login supplier quote submission | [`docs/screenshots/quote-token.png`](docs/screenshots/quote-token.png) |
+| 7 | `/inventory` | Inventory on-hand, reserved & ATP shortages | [`docs/screenshots/inventory.png`](docs/screenshots/inventory.png) |
+| 8 | `/suppliers` | Verified vendor CRM & reliability ledger | [`docs/screenshots/suppliers.png`](docs/screenshots/suppliers.png) |
+| 9 | `/approvals` | Pending approvals with Approve/Revise/Reject | [`docs/screenshots/approvals.png`](docs/screenshots/approvals.png) |
+| 10 | `/audit` | Immutable audit events & WhatsApp wire log | [`docs/screenshots/audit.png`](docs/screenshots/audit.png) |
+| 11 | `/voice-test` | Auto / EN / தமிழ் STT benchmark & intent lab | [`docs/screenshots/voice-test.png`](docs/screenshots/voice-test.png) |
+| 12 | `/` | Floating voice button (bottom-right) & live captions | [`docs/screenshots/voice-floating-captions.png`](docs/screenshots/voice-floating-captions.png) |
+
+## 7. Environment variables
+
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL` | When `DEMO_MODE=false` | Supabase project URL (`SUPABASE_URL`) |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | When `DEMO_MODE=false` | Supabase public anon key (`SUPABASE_ANON_KEY`) |
+| `SUPABASE_SERVICE_ROLE_KEY` | When `DEMO_MODE=false` | Server-side Supabase service role key |
+| `GROQ_API_KEY` | Yes (fallback exists) | Groq LLM (`llama-3.3-70b-versatile`) & Whisper STT fallback |
+| `SARVAM_API_KEY` | Yes (for primary STT) | Sarvam AI `saaras:v4` speech-to-text |
+| `GEMINI_API_KEY` | Optional | Server-side Gemini Live ephemeral token minting |
+| `GEMINI_LIVE_MODEL` | Optional | Gemini Live model ID (default `gemini-3.8-live`) |
+| `VOICE_ENGINE` | Optional | `gemini-live` (default) or `groq-loop` |
+| `WHATSAPP_PROVIDER` | Optional | `simulation` (default), `meta`, or `baileys` |
+
+## 8. Demo walkthrough
+
+Follow the [3-minute demo flow](docs/DEMO_SCRIPT.md): **WhatsApp intake (`/inbox`) -> order confirmation -> BOM/ATP shortage (`/jobs/[id]`) -> multi-supplier RFQ (`/procurement`) -> mobile quote comparison (`/quote/[token]`) -> PO approval (`/approvals`) -> audit log (`/audit`)**. Visit `/demo` at any time to execute all **17 end-to-end steps** automatically as a one-click backup.
+
+## 9. Testing
+
+Verified on current codebase (`tests/*.test.ts`, `tsc`, `next build`):
+
+- `npm test` — **66/66 tests passed** across **5 test files** (`tests/baileys.test.ts` 10, `tests/storefront-voice.test.ts` 8, `tests/core.test.ts` 11, `tests/gemini-live-voice.test.ts` 12, `tests/voice-interface.test.ts` 25)
+- `npm run typecheck` — **0 TypeScript errors** (`tsc --noEmit`)
+- `npm run build` — **Passed** (`next build` Next.js 15.5.29, `26/26` static pages generated, 40 app/API routes)
+
+## 10. Known limitations
+
+- **Baileys is local-testing only:** Unofficial WhatsApp Web bridge requires a persistent Node.js process; production deployments must use `WHATSAPP_PROVIDER=meta` (Meta Cloud API) or `simulation`.
+- **Owner alert rate-limit exception in dev logs:** High-volume customer simulation can trigger the 3/day per-recipient rate limit on `OWNER_WHATSAPP_PHONE` under `BaileysAdapter` if alerts are not exempted.
+- **Auth middleware not enforced:** `/login` integrates Supabase Auth, but dashboard routes currently read via server-side service role without redirect middleware for demo speed; enable role-based middleware before multi-tenant production.
+- **Tamil/Tanglish voice STT tuning:** Code-switched Tamil/English domain vocabulary and Gemini Live audio stability depend on network conditions and external model keys (`groq-loop` + Sarvam fallback handles outages gracefully).
+
+## 11. Roadmap
+
+- **Phase 2 (Production Hardening):** Switch default live WhatsApp adapter to Meta Cloud API (`WHATSAPP_PROVIDER=meta`), enforce Next.js Supabase Auth + RBAC middleware (`owner`, `sales`, `procurement`, `store`), schedule `followup-scheduler` Edge Function via `pg_cron`, and deploy on Vercel (with Meta adapter) or persistent Node container.
+- **Phase 3 (Multi-Factory MSME Scale):** Split-award RFQs across multiple suppliers, one-click GST Purchase Order PDF export + Tally/Zoho Books sync, shopfloor operator WhatsApp check-ins (`cutting done`, `QC passed`) updating the 22-state lifecycle, and 5-minute self-serve catalog + BOM onboarding.
