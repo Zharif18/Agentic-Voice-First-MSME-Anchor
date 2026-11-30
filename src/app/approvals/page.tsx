@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { formatTimeAgo, useAnchorState } from "@/components/useAnchorState";
+import { useVoiceUiAction } from "@/components/useVoiceUiAction";
 import {
   AlertCircle,
   ArrowRight,
@@ -26,6 +27,15 @@ export default function ApprovalsPage() {
 
   const pending = state?.approvals.filter((a) => a.status === "pending") ?? [];
   const decided = state?.approvals.filter((a) => a.status !== "pending") ?? [];
+
+  useVoiceUiAction(
+    ["filter_approvals_tab"],
+    (payload) => {
+      const tab = (payload.tab || payload.target || "pending").toLowerCase();
+      setFilterTab(tab.includes("hist") || tab.includes("audit") ? "history" : "pending");
+    },
+    Boolean(state)
+  );
 
   async function decide(id: string, decision: "approve" | "revise" | "reject") {
     setBusyId(id);

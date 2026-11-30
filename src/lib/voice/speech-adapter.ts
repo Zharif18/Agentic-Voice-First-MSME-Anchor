@@ -21,6 +21,12 @@ export interface TranscriptionResult {
 export const VOCABULARY_PROMPT =
   "plywood, teak, RFQ, purchase order, supplier, confirm order, stock, quotation, ஆர்டர், சப்ளையர், ப்ளைவுட், டீக், ஆமா, சரி.";
 
+const VOCABULARY_PROMPT_EN =
+  "TeakCraft modular furniture, plywood, teak, RFQ, purchase order, supplier, confirm order, stock, quotation, Shyamalan.";
+
+const VOCABULARY_PROMPT_TA =
+  "ஆர்டர், சப்ளையர், ப்ளைவுட், டீக், ஆமா, சரி, கன்ஃபர்ம், RFQ, purchase order.";
+
 export interface SpeechAdapter {
   transcribe(
     audio: Blob | Buffer | Uint8Array | File,
@@ -52,12 +58,24 @@ export class GroqSpeechAdapter implements SpeechAdapter {
 
     const start = performance.now();
     const languageSetting = options?.language ?? "auto";
-    const promptText = options?.prompt ?? VOCABULARY_PROMPT;
+    const promptText =
+      options?.prompt ??
+      (languageSetting === "en"
+        ? VOCABULARY_PROMPT_EN
+        : languageSetting === "ta"
+        ? VOCABULARY_PROMPT_TA
+        : VOCABULARY_PROMPT_EN);
 
     // Convert Buffer/Uint8Array to File/Blob for multipart/form-data
     let fileToSend: File | Blob;
-    const filename = options?.filename || "audio.webm";
     const contentType = options?.contentType || "audio/webm";
+    const filename =
+      options?.filename ||
+      (contentType.includes("wav")
+        ? "audio.wav"
+        : contentType.includes("ogg")
+        ? "audio.ogg"
+        : "audio.webm");
 
     if (typeof File !== "undefined" && audio instanceof File) {
       fileToSend = audio;
@@ -73,7 +91,7 @@ export class GroqSpeechAdapter implements SpeechAdapter {
     }
 
     const formData = new FormData();
-    formData.append("file", fileToSend);
+    formData.append("file", fileToSend, filename);
     formData.append("model", this.model);
     formData.append("response_format", "verbose_json");
     formData.append("temperature", "0");

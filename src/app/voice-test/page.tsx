@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { AppShell } from "@/components/AppShell";
 import { useAnchorState } from "@/components/useAnchorState";
+import { WavMicRecorder } from "@/lib/voice/wav-recorder";
 import {
   AlertTriangle,
   ArrowRight,
@@ -77,85 +78,73 @@ export default function VoiceTestPage() {
     },
   });
 
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const audioChunksRef = useRef<Blob[]>([]);
-  const timerRef = useRef<NodeJS.Timeout | null>(null);
+  const wavRecorderRef = useRef<WavMicRecorder | null>(null);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const audioElementRef = useRef<HTMLAudioElement | null>(null);
 
-  // Enforce 30-second recording cap (protects against exceeding 25 MB payload)
+  // Enforce 30-second recording cap cleanly
   useEffect(() => {
-    if (recording) {
-      timerRef.current = setInterval(() => {
-        setRecordSeconds((prev) => {
-          if (prev >= 30) {
-            stopRecording();
-            return 30;
-          }
-          return prev + 1;
-        });
-      }, 1000);
-    } else {
-      if (timerRef.current) clearInterval(timerRef.current);
+    if (!recording) {
+      if (timerRef.current) {
+        clearInterval(timerRef.current);
+        timerRef.current = null;
+      }
+      return;
     }
+    timerRef.current = setInterval(() => {
+      setRecordSeconds((prev) => prev + 1);
+    }, 1000);
     return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
+      if (timerRef.current) {
+        clearInterval(timerRef.current);
+        timerRef.current = null;
+      }
     };
   }, [recording]);
 
+  useEffect(() => {
+    if (recording && recordSeconds >= 30) {
+      stopRecording();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recording, recordSeconds]);
+
   async function startRecording() {
+    if (recording) return;
     try {
       setAudioUrl(null);
       setAudioBlob(null);
       setRecordSeconds(0);
       setIntentOutput(null);
-      audioChunksRef.current = [];
 
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
-        ? "audio/webm;codecs=opus"
-        : MediaRecorder.isTypeSupported("audio/webm")
-        ? "audio/webm"
-        : "audio/ogg";
-
-      const recorder = new MediaRecorder(stream, { mimeType });
-      mediaRecorderRef.current = recorder;
-
-      recorder.ondataavailable = (e) => {
-        if (e.data.size > 0) {
-          audioChunksRef.current.push(e.data);
-        }
-      };
-
-      recorder.onstop = () => {
-        const fullBlob = new Blob(audioChunksRef.current, { type: mimeType });
-        setAudioBlob(fullBlob);
-        const url = URL.createObjectURL(fullBlob);
-        setAudioUrl(url);
-
-        // Stop all audio tracks
-        stream.getTracks().forEach((track) => track.stop());
-
-        // Run side-by-side benchmark on this audio
-        runSideBySideTranscription(fullBlob);
-      };
-
-      recorder.start(250);
+      const recorder = new WavMicRecorder();
+      wavRecorderRef.current = recorder;
+      await recorder.start();
       setRecording(true);
     } catch (err) {
+      wavRecorderRef.current?.cancel();
+      wavRecorderRef.current = null;
       alert("Microphone access denied or unavailable: " + (err instanceof Error ? err.message : String(err)));
     }
   }
 
   function stopRecording() {
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
-      mediaRecorderRef.current.stop();
-    }
+    if (!recording || !wavRecorderRef.current) return;
     setRecording(false);
+    const result = wavRecorderRef.current.stop();
+    wavRecorderRef.current = null;
+
+    if (result.blob.size > 0) {
+      setAudioBlob(result.blob);
+      const url = URL.createObjectURL(result.blob);
+      setAudioUrl(url);
+      runSideBySideTranscription(result.blob);
+    }
   }
 
   async function runSingleTranscription(blob: Blob, lang: "auto" | "en" | "ta") {
     const formData = new FormData();
-    formData.append("audio", blob, "sample.webm");
+    formData.append("audio", blob, "sample.wav");
     formData.append("language", lang);
 
     setCards((prev) => ({

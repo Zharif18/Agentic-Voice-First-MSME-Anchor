@@ -2,8 +2,11 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { GlobalVoiceController } from "@/components/GlobalVoiceController";
 import { formatInr, useAnchorState } from "@/components/useAnchorState";
+import { useVoiceUiAction } from "@/components/useVoiceUiAction";
 import { Product } from "@/lib/types/domain";
+import { findBestFuzzyMatch } from "@/lib/voice/ui-actions";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -22,7 +25,7 @@ import {
 } from "lucide-react";
 
 export default function StorefrontPage() {
-  const { state, loading } = useAnchorState();
+  const { state, meta, loading, refresh } = useAnchorState();
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [activeCategory, setActiveCategory] = useState<string>("all");
   const [name, setName] = useState("");
@@ -45,6 +48,40 @@ export default function StorefrontPage() {
     { id: "Conference Tables", label: "Boardroom Tables" },
     { id: "Reception & Front Office", label: "Reception Desks" },
   ];
+
+  useVoiceUiAction(
+    ["filter_shop_category", "open_product_enquiry"],
+    (payload) => {
+      if (payload.action === "filter_shop_category") {
+        if (payload.clear) {
+          setActiveCategory("all");
+          return;
+        }
+        const match = findBestFuzzyMatch(
+          payload.category || payload.target,
+          categories,
+          (c) => `${c.label} ${c.id}`
+        );
+        setActiveCategory(match?.id ?? "all");
+        return;
+      }
+
+      if (payload.action === "open_product_enquiry") {
+        if (payload.close) {
+          setSelectedProduct(null);
+          return;
+        }
+        const match =
+          (payload.target
+            ? findBestFuzzyMatch(payload.target, products, (p) => `${p.name} ${p.sku} ${p.category}`)
+            : null) ?? products[0];
+        if (match) {
+          setSelectedProduct(match);
+        }
+      }
+    },
+    Boolean(state)
+  );
 
   const filteredProducts = products.filter((p) => {
     if (activeCategory === "all") return true;
@@ -452,6 +489,11 @@ export default function StorefrontPage() {
           </div>
         </div>
       </footer>
+
+      <GlobalVoiceController
+        voiceEngine={meta?.voiceEngine}
+        onRefreshNeeded={refresh}
+      />
     </div>
   );
 }

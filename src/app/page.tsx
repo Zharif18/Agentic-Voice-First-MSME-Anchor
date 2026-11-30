@@ -5,6 +5,7 @@ import Link from "next/link";
 import { AppShell } from "@/components/AppShell";
 import { OwnerVoiceBar } from "@/components/OwnerVoiceBar";
 import { formatInr, formatShortDate, formatTimeAgo, JOB_STATE_LABELS, useAnchorState } from "@/components/useAnchorState";
+import { useVoiceUiAction } from "@/components/useVoiceUiAction";
 import {
   AlertTriangle,
   ArrowRight,
@@ -89,6 +90,14 @@ export default function OverviewPage() {
     setToast(json.sent ? "Briefing summary dispatched to owner WhatsApp." : json.summaryText || "Prepared briefing.");
     await refresh();
   }
+
+  useVoiceUiAction(
+    ["listen_briefing"],
+    () => {
+      playBriefingSpeech();
+    },
+    Boolean(state)
+  );
 
   async function handleQuickApprove(approvalId: string, decision: "approve" | "reject") {
     setBusyId(approvalId);

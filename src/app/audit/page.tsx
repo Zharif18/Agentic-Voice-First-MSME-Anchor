@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { formatTimeAgo, useAnchorState } from "@/components/useAnchorState";
+import { useVoiceUiAction } from "@/components/useVoiceUiAction";
 import {
   Activity,
   ArrowDownLeft,
@@ -25,6 +26,31 @@ export default function AuditPage() {
   const pendingApprovals = state?.approvals.filter((a) => a.status === "pending") ?? [];
   const auditEvents = state?.audit_events ?? [];
   const whatsappMessages = state?.whatsapp_messages ?? [];
+
+  useVoiceUiAction(
+    ["filter_audit_tab"],
+    (payload) => {
+      if (payload.clear) {
+        setActiveTab("all");
+        setSearchQuery("");
+        return;
+      }
+      if (payload.tab || payload.target) {
+        const t = (payload.tab || payload.target || "all").toLowerCase();
+        if (t.includes("whatsapp") || t.includes("wire") || t.includes("message")) {
+          setActiveTab("whatsapp");
+        } else if (t.includes("audit") || t.includes("event") || t.includes("system")) {
+          setActiveTab("audit");
+        } else if (t.includes("all")) {
+          setActiveTab("all");
+        }
+      }
+      if (payload.search !== undefined) {
+        setSearchQuery(payload.search);
+      }
+    },
+    Boolean(state)
+  );
 
   const filteredAudit = auditEvents
     .slice()

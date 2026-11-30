@@ -2,6 +2,7 @@ import { z } from "zod";
 import { getConfig } from "@/lib/config";
 import { getState } from "@/lib/db/store";
 import { callOpenAICompatibleJson } from "@/lib/llm/provider";
+import { findBestFuzzyMatch } from "@/lib/voice/ui-actions";
 
 export const VOICE_ACTIONS = [
   "show_leads",
@@ -13,12 +14,33 @@ export const VOICE_ACTIONS = [
   "approve_supplier",
   "issue_po",
   "play_briefing",
+  "navigate",
+  "ui_action",
   "confirm",
   "cancel",
   "unknown",
 ] as const;
 
 export type VoiceAction = (typeof VOICE_ACTIONS)[number];
+
+const UI_ACTION_ENUM = [
+  "filter_supplier_chat",
+  "refresh_quotes",
+  "simulate_quotes",
+  "filter_inbox_tab",
+  "open_lead_chat",
+  "toggle_whatsapp_settings",
+  "filter_inventory",
+  "open_restock_modal",
+  "refresh_stock",
+  "filter_jobs",
+  "inspect_job",
+  "filter_approvals_tab",
+  "filter_audit_tab",
+  "filter_shop_category",
+  "open_product_enquiry",
+  "listen_briefing",
+] as const;
 
 export const IntentRouterSchema = z.object({
   action: z.enum(VOICE_ACTIONS),
@@ -33,6 +55,14 @@ export const IntentRouterSchema = z.object({
     supplier_id: z.string().optional(),
     rfq_id: z.string().optional(),
     po_id: z.string().optional(),
+    route: z.string().optional(),
+    ui_action: z.enum(UI_ACTION_ENUM).optional(),
+    target: z.string().optional(),
+    tab: z.string().optional(),
+    category: z.string().optional(),
+    search: z.string().optional(),
+    clear: z.boolean().optional(),
+    close: z.boolean().optional(),
   }).default({}),
   confidence: z.number().min(0).max(1).default(0.9),
   reply: z.string().min(1),
@@ -70,6 +100,8 @@ export function deterministicParseIntent(
     enquiries?: Array<{ id: string; enquiry_code: string; customer_name: string; product_name?: string; quantity?: number; estimated_quote_inr?: number }>;
     jobs?: Array<{ id: string; job_code: string; title: string }>;
     suppliers?: Array<{ id: string; name: string }>;
+    materials?: Array<{ id: string; name: string; code: string }>;
+    products?: Array<{ id: string; name: string; category: string }>;
   }
 ): IntentParseResult {
   const t = rawTranscript.toLowerCase().trim();
@@ -109,9 +141,421 @@ export function deterministicParseIntent(
     };
   }
 
+  // -1. Specific Page UI Button Actions (checked before generic navigation)
+  // A) Procurement: Filter Supplier Chat / Filter Chart / Clear Supplier Filter
+  if (
+    t.includes("filter chat") ||
+    t.includes("filter the chat") ||
+    t.includes("filter chart") ||
+    t.includes("filter the chart") ||
+    t.includes("clear filter") ||
+    t.includes("show all suppliers") ||
+    (t.includes("supplier") && t.includes("chat"))
+  ) {
+    if (t.includes("clear") || t.includes("show all")) {
+      return {
+        action: "ui_action",
+        arguments: {
+          ui_action: "filter_supplier_chat",
+          route: "/procurement",
+          clear: true,
+        },
+        confidence: 0.95,
+        reply: "Showing WhatsApp messages for all suppliers.",
+        language: "en",
+        is_write_action: false,
+        requires_confirmation: false,
+      };
+    }
+
+    const matchedSup = stateCandidates?.suppliers
+      ? findBestFuzzyMatch(rawTranscript, stateCandidates.suppliers, (s) => s.name, 0.35)
+      : null;
+
+    return {
+      action: "ui_action",
+      arguments: {
+        ui_action: "filter_supplier_chat",
+        route: "/procurement",
+        target: matchedSup?.name ?? rawTranscript,
+      },
+      confidence: 0.94,
+      reply: matchedSup
+        ? `Filtering WhatsApp chat for ${matchedSup.name}.`
+        : "Filtering supplier WhatsApp chat.",
+      language: "en",
+      is_write_action: false,
+      requires_confirmation: false,
+    };
+  }
+
+  // B) Procurement: Refresh Quotes / Simulate Incoming Quotes
+  if (t.includes("refresh quote") || t.includes("reload quote")) {
+    return {
+      action: "ui_action",
+      arguments: { ui_action: "refresh_quotes", route: "/procurement" },
+      confidence: 0.94,
+      reply: "Refreshing supplier quotations.",
+      language: "en",
+      is_write_action: false,
+      requires_confirmation: false,
+    };
+  }
+
+  if (t.includes("simulate quote") || t.includes("simulate incoming quote")) {
+    return {
+      action: "ui_action",
+      arguments: {
+        ui_action: "simulate_quotes",
+        route: "/procurement",
+        target: rawTranscript,
+      },
+      confidence: 0.94,
+      reply: "Simulating incoming supplier quotes.",
+      language: "en",
+      is_write_action: false,
+      requires_confirmation: false,
+    };
+  }
+
+  // C) Inbox: Filter tabs, Open lead WhatsApp drawer, Toggle WhatsApp settings
+  if (
+    t.includes("replied tab") ||
+    t.includes("replied and interested") ||
+    t.includes("replied leads") ||
+    t.includes("awaiting reply") ||
+    t.includes("awaiting customer") ||
+    t.includes("confirmed tab") ||
+    t.includes("all inquiries")
+  ) {
+    const tab = t.includes("repl")
+      ? "replied"
+      : t.includes("await")
+      ? "pending"
+      : t.includes("confirm")
+      ? "confirmed"
+      : "all";
+    return {
+      action: "ui_action",
+      arguments: { ui_action: "filter_inbox_tab", route: "/inbox", tab },
+      confidence: 0.94,
+      reply: `Filtering Customer Leads to ${tab}.`,
+      language: "en",
+      is_write_action: false,
+      requires_confirmation: false,
+    };
+  }
+
+  if (t.includes("whatsapp connection") || t.includes("whatsapp setting")) {
+    return {
+      action: "ui_action",
+      arguments: {
+        ui_action: "toggle_whatsapp_settings",
+        route: "/inbox",
+        close: t.includes("hide") || t.includes("close"),
+      },
+      confidence: 0.94,
+      reply: t.includes("hide") || t.includes("close")
+        ? "Hiding WhatsApp connection settings."
+        : "Opening WhatsApp connection settings.",
+      language: "en",
+      is_write_action: false,
+      requires_confirmation: false,
+    };
+  }
+
+  if (
+    (t.includes("open chat") || t.includes("show chat") || t.includes("thread") || t.includes("conversation")) &&
+    !t.includes("supplier")
+  ) {
+    const matchedEnq = stateCandidates?.enquiries
+      ? findBestFuzzyMatch(rawTranscript, stateCandidates.enquiries, (e) => `${e.customer_name} ${e.enquiry_code}`, 0.35)
+      : null;
+    return {
+      action: "ui_action",
+      arguments: {
+        ui_action: "open_lead_chat",
+        route: "/inbox",
+        target: matchedEnq?.customer_name ?? rawTranscript,
+        close: t.includes("close"),
+      },
+      confidence: 0.92,
+      reply: matchedEnq
+        ? `Opening WhatsApp thread for ${matchedEnq.customer_name}.`
+        : "Opening customer WhatsApp thread.",
+      language: "en",
+      is_write_action: false,
+      requires_confirmation: false,
+    };
+  }
+
+  // D) Inventory: Refresh Stock, Open Restock Modal, Search/Filter Inventory
+  if (t.includes("refresh stock") || t.includes("reload stock")) {
+    return {
+      action: "ui_action",
+      arguments: { ui_action: "refresh_stock", route: "/inventory" },
+      confidence: 0.94,
+      reply: "Refreshing stock levels.",
+      language: "en",
+      is_write_action: false,
+      requires_confirmation: false,
+    };
+  }
+
+  if (t.includes("restock")) {
+    const matchedMat = stateCandidates?.materials
+      ? findBestFuzzyMatch(rawTranscript, stateCandidates.materials, (m) => `${m.name} ${m.code}`, 0.35)
+      : null;
+    return {
+      action: "ui_action",
+      arguments: {
+        ui_action: "open_restock_modal",
+        route: "/inventory",
+        target: matchedMat?.name ?? rawTranscript,
+        close: t.includes("close") || t.includes("cancel"),
+      },
+      confidence: 0.93,
+      reply: matchedMat
+        ? `Opening restock dialog for ${matchedMat.name}.`
+        : "Opening restock dialog.",
+      language: "en",
+      is_write_action: false,
+      requires_confirmation: false,
+    };
+  }
+
+  if ((t.includes("search") || t.includes("filter")) && (t.includes("inventory") || t.includes("stock") || t.includes("material"))) {
+    const matchedMat = stateCandidates?.materials
+      ? findBestFuzzyMatch(rawTranscript, stateCandidates.materials, (m) => `${m.name} ${m.code}`, 0.35)
+      : null;
+    return {
+      action: "ui_action",
+      arguments: {
+        ui_action: "filter_inventory",
+        route: "/inventory",
+        search: matchedMat?.name ?? rawTranscript.replace(/search|filter|inventory|stock|material|for|in/gi, "").trim(),
+      },
+      confidence: 0.9,
+      reply: "Filtering warehouse inventory.",
+      language: "en",
+      is_write_action: false,
+      requires_confirmation: false,
+    };
+  }
+
+  // E) Jobs: Inspect BOM & Stepper for a specific job
+  if (
+    (t.includes("inspect") && (t.includes("bom") || t.includes("job") || t.includes("stepper"))) ||
+    (t.includes("open bom"))
+  ) {
+    const matchedJob = stateCandidates?.jobs
+      ? findBestFuzzyMatch(rawTranscript, stateCandidates.jobs, (j) => `${j.job_code} ${j.title}`, 0.35)
+      : null;
+    return {
+      action: "ui_action",
+      arguments: {
+        ui_action: "inspect_job",
+        route: "/jobs",
+        target: matchedJob?.job_code ?? rawTranscript,
+      },
+      confidence: 0.93,
+      reply: matchedJob ? `Inspecting BOM for ${matchedJob.job_code}.` : "Opening job BOM.",
+      language: "en",
+      is_write_action: false,
+      requires_confirmation: false,
+    };
+  }
+
+  // F) Approvals tabs
+  if (t.includes("audit history") || t.includes("approval history") || t.includes("pending tab")) {
+    return {
+      action: "ui_action",
+      arguments: {
+        ui_action: "filter_approvals_tab",
+        route: "/approvals",
+        tab: t.includes("hist") ? "history" : "pending",
+      },
+      confidence: 0.93,
+      reply: t.includes("hist") ? "Showing approval audit history." : "Showing pending approvals.",
+      language: "en",
+      is_write_action: false,
+      requires_confirmation: false,
+    };
+  }
+
+  // G) Audit tabs
+  if (t.includes("whatsapp wire") || t.includes("system events") || t.includes("all logs")) {
+    const tab = t.includes("wire") ? "whatsapp" : t.includes("system") ? "audit" : "all";
+    return {
+      action: "ui_action",
+      arguments: { ui_action: "filter_audit_tab", route: "/audit", tab },
+      confidence: 0.93,
+      reply: `Switching Audit log view to ${tab}.`,
+      language: "en",
+      is_write_action: false,
+      requires_confirmation: false,
+    };
+  }
+
+  // H) Storefront (/shop) buttons: Category filter & "I'm interested"
+  if (
+    t.includes("i'm interested") ||
+    t.includes("im interested") ||
+    t.includes("i am interested") ||
+    t.includes("enquire about") ||
+    t.includes("request quote for")
+  ) {
+    const matchedProd = stateCandidates?.products
+      ? findBestFuzzyMatch(rawTranscript, stateCandidates.products, (p) => `${p.name} ${p.category}`, 0.35)
+      : null;
+    return {
+      action: "ui_action",
+      arguments: {
+        ui_action: "open_product_enquiry",
+        route: "/shop",
+        target: matchedProd?.name ?? rawTranscript,
+      },
+      confidence: 0.94,
+      reply: matchedProd
+        ? `Opening enquiry form for ${matchedProd.name}.`
+        : "Opening product enquiry form.",
+      language: "en",
+      is_write_action: false,
+      requires_confirmation: false,
+    };
+  }
+
+  if (
+    t.includes("full collection") ||
+    t.includes("executive workstation") ||
+    t.includes("credenza") ||
+    t.includes("acoustic pod") ||
+    t.includes("boardroom") ||
+    t.includes("reception desk")
+  ) {
+    return {
+      action: "ui_action",
+      arguments: {
+        ui_action: "filter_shop_category",
+        route: "/shop",
+        category: rawTranscript,
+      },
+      confidence: 0.92,
+      reply: "Filtering storefront catalog category.",
+      language: "en",
+      is_write_action: false,
+      requires_confirmation: false,
+    };
+  }
+
+  // 0. Direct Page Navigation (storefront, jobs, approvals, suppliers, audit, dashboard, voice-test)
+  if (
+    t.includes("storefront") ||
+    t.includes("shop") ||
+    t.includes("catalog") ||
+    t.includes("ஸ்டோர்") ||
+    t.includes("கடை")
+  ) {
+    const isTamilNav = /[\u0B80-\u0BFF]/.test(t);
+    return {
+      action: "navigate",
+      arguments: { route: "/shop" },
+      confidence: 0.96,
+      reply: isTamilNav ? "ஸ்டோர்ஃப்ரன்ட் பக்கம் திறக்கப்படுகிறது." : "Opening Storefront.",
+      language: isTamilNav ? "ta" : "en",
+      is_write_action: false,
+      requires_confirmation: false,
+    };
+  }
+
+  if (t.includes("approval")) {
+    return {
+      action: "navigate",
+      arguments: { route: "/approvals" },
+      confidence: 0.94,
+      reply: "Opening Owner Approvals.",
+      language: "en",
+      is_write_action: false,
+      requires_confirmation: false,
+    };
+  }
+
+  if (t.includes("audit")) {
+    return {
+      action: "navigate",
+      arguments: { route: "/audit" },
+      confidence: 0.94,
+      reply: "Opening Audit Timeline.",
+      language: "en",
+      is_write_action: false,
+      requires_confirmation: false,
+    };
+  }
+
+  if (t.includes("voice lab") || t.includes("voice test")) {
+    return {
+      action: "navigate",
+      arguments: { route: "/voice-test" },
+      confidence: 0.94,
+      reply: "Opening Voice STT Lab.",
+      language: "en",
+      is_write_action: false,
+      requires_confirmation: false,
+    };
+  }
+
+  if (
+    (t.includes("home") || t.includes("dashboard") || t.includes("overview") || t.includes("executive")) &&
+    (t.includes("open") || t.includes("go") || t.includes("show") || t.includes("move") || t.includes("page"))
+  ) {
+    return {
+      action: "navigate",
+      arguments: { route: "/" },
+      confidence: 0.94,
+      reply: "Opening Executive Command.",
+      language: "en",
+      is_write_action: false,
+      requires_confirmation: false,
+    };
+  }
+
+  if (
+    (t.includes("job") || t.includes("bom")) &&
+    (t.includes("open") || t.includes("show") || t.includes("go") || t.includes("move") || t.includes("page"))
+  ) {
+    return {
+      action: "navigate",
+      arguments: { route: "/jobs" },
+      confidence: 0.94,
+      reply: "Opening Production Jobs & BOM.",
+      language: "en",
+      is_write_action: false,
+      requires_confirmation: false,
+    };
+  }
+
+  if (
+    t.includes("supplier") &&
+    (t.includes("open") || t.includes("directory") || t.includes("list") || t.includes("page")) &&
+    !t.includes("best") &&
+    !t.includes("approve") &&
+    !t.includes("select")
+  ) {
+    return {
+      action: "navigate",
+      arguments: { route: "/suppliers" },
+      confidence: 0.92,
+      reply: "Opening Supplier Directory.",
+      language: "en",
+      is_write_action: false,
+      requires_confirmation: false,
+    };
+  }
+
   // 1. show_leads
   if (
     t.includes("lead") ||
+    t.includes("inbox") ||
     t.includes("customer") ||
     t.includes("enquiry") ||
     t.includes("வாடிக்கையாளர்") ||
@@ -153,6 +597,8 @@ export function deterministicParseIntent(
   if (
     t.includes("rfq status") ||
     t.includes("quote status") ||
+    t.includes("procurement") ||
+    (t.includes("rfq") && (t.includes("open") || t.includes("show") || t.includes("page"))) ||
     t.includes("rfq நிலவரம்") ||
     t.includes("rfq enna aachu")
   ) {
@@ -411,6 +857,8 @@ export async function routeVoiceIntent(
   let enquiriesCandidates: Array<{ id: string; enquiry_code: string; customer_name: string; product_name?: string; quantity?: number; estimated_quote_inr?: number }> = [];
   let jobsCandidates: Array<{ id: string; job_code: string; title: string }> = [];
   let suppliersCandidates: Array<{ id: string; name: string }> = [];
+  let materialsCandidates: Array<{ id: string; name: string; code: string }> = [];
+  let productsCandidates: Array<{ id: string; name: string; category: string }> = [];
 
   try {
     const state = await getState();
@@ -437,6 +885,18 @@ export async function routeVoiceIntent(
     suppliersCandidates = state.suppliers.map((s) => ({
       id: s.id,
       name: s.name,
+    }));
+
+    materialsCandidates = state.materials.map((m) => ({
+      id: m.id,
+      name: m.name,
+      code: m.code,
+    }));
+
+    productsCandidates = state.products.map((p) => ({
+      id: p.id,
+      name: p.name,
+      category: p.category,
     }));
   } catch {
     // ignore db lookup failure in offline tests
@@ -482,6 +942,8 @@ export async function routeVoiceIntent(
     enquiries: enquiriesCandidates,
     jobs: jobsCandidates,
     suppliers: suppliersCandidates,
+    materials: materialsCandidates,
+    products: productsCandidates,
   });
 
   // If Groq is available, use LLM for natural variations across Tamil, Tanglish & English
@@ -491,41 +953,71 @@ export async function routeVoiceIntent(
 Supported Languages: English, Tamil (தமிழ்), Tanglish (Tamil in Latin script).
 
 FIXED ALLOWED ACTIONS ONLY:
-- "show_leads": user wants to view customer enquiries, leads, or buyer requests
-- "show_inventory": user wants stock, BOM, available-to-promise inventory levels
-- "show_rfq_status": user wants status of sent supplier RFQs or vendor replies
-- "show_best_supplier": user wants ranked quotation comparison or top supplier
+- "show_leads": user wants to view customer enquiries, leads, or buyer requests (/inbox)
+- "show_inventory": user wants stock, BOM, available-to-promise inventory levels (/inventory)
+- "show_rfq_status": user wants status of sent supplier RFQs or vendor replies (/procurement)
+- "show_best_supplier": user wants ranked quotation comparison or top supplier (/procurement)
+- "navigate": user wants to open or move to a specific page (args: route must be one of "/shop", "/inbox", "/inventory", "/procurement", "/jobs", "/approvals", "/suppliers", "/audit", "/voice-test", "/")
+- "ui_action": user wants to click a UI button/filter/tab/drawer/modal on a page!
+  Set args.ui_action and args.route from these exact options:
+  1. "filter_supplier_chat" (route: "/procurement", target: EXACT supplier name from Suppliers list, or clear: true): "Filter Chat" button for a supplier (even if STT misheard "Filter Chart" or "Decon plywood report" -> match closest supplier like "Deccan Plywood Depot")
+  2. "refresh_quotes" (route: "/procurement"): "Refresh Quotes" button
+  3. "simulate_quotes" (route: "/procurement", target?: RFQ number): "Simulate Incoming Quotes" button
+  4. "filter_inbox_tab" (route: "/inbox", tab: "all"|"replied"|"pending"|"confirmed"): Leads inbox filter tabs
+  5. "open_lead_chat" (route: "/inbox", target: customer name or enquiry code, or close: true): open/close customer WhatsApp chat drawer
+  6. "toggle_whatsapp_settings" (route: "/inbox", close?: boolean): "WhatsApp Connection" toggle
+  7. "filter_inventory" (route: "/inventory", search?: string, category?: string, clear?: true): search or category pills
+  8. "open_restock_modal" (route: "/inventory", target: material name, or close: true): "Restock" button for a material
+  9. "refresh_stock" (route: "/inventory"): "Refresh Stock" button
+  10. "filter_jobs" (route: "/jobs", tab?: state, search?: string, clear?: true): job search/filter pills
+  11. "inspect_job" (route: "/jobs", target: job_code or customer): "Inspect BOM & Stepper" button
+  12. "filter_approvals_tab" (route: "/approvals", tab: "pending"|"history"): "Pending" / "Audit History" tabs
+  13. "filter_audit_tab" (route: "/audit", tab: "all"|"audit"|"whatsapp", search?: string): Audit Log view tabs
+  14. "filter_shop_category" (route: "/shop", category: string, clear?: true): Storefront category pills
+  15. "open_product_enquiry" (route: "/shop", target: product name, or close: true): "I'm interested" button on a product
+  16. "listen_briefing" (route: "/"): "Listen Briefing" button on Executive Command
 - "confirm_order": user wants to confirm a customer enquiry into an order (args: customer, enquiry_id, enquiry_code)
-- "send_rfq": user wants to broadcast RFQ to suppliers (args: job, job_id)
+- "send_rfq": user wants to broadcast RFQ to suppliers (args: job, job_id, rfq_id)
 - "approve_supplier": user wants to select/approve a supplier quotation (args: supplier, supplier_id)
-- "issue_po": user wants to issue formal Purchase Order to vendor (args: job, job_id)
+- "issue_po": user wants to issue formal Purchase Order to vendor (args: job, job_id, po_id)
 - "play_briefing": user wants audio summary of what happened while away
 - "confirm": user explicitly confirms (yes, aama, sari, ok, approve)
 - "cancel": user cancels (no, stop, vendaam, cancel)
 - "unknown": command does not match or is ambiguous
 
 AVAILABLE LIVE ENTITIES IN SYSTEM:
-Active Enquiries: ${JSON.stringify(enquiriesCandidates.slice(0, 5))}
-Active Jobs: ${JSON.stringify(jobsCandidates.slice(0, 5))}
-Suppliers: ${JSON.stringify(suppliersCandidates.slice(0, 5))}
+Active Enquiries: ${JSON.stringify(enquiriesCandidates.slice(0, 6))}
+Active Jobs: ${JSON.stringify(jobsCandidates.slice(0, 6))}
+Suppliers: ${JSON.stringify(suppliersCandidates.slice(0, 10))}
+Materials: ${JSON.stringify(materialsCandidates.slice(0, 8))}
+Products: ${JSON.stringify(productsCandidates.slice(0, 8))}
 
 RULES:
 1. Return strictly valid JSON conforming to this schema:
 {
-  "action": "show_leads" | "show_inventory" | "show_rfq_status" | "show_best_supplier" | "confirm_order" | "send_rfq" | "approve_supplier" | "issue_po" | "play_briefing" | "confirm" | "cancel" | "unknown",
+  "action": "show_leads" | "show_inventory" | "show_rfq_status" | "show_best_supplier" | "navigate" | "ui_action" | "confirm_order" | "send_rfq" | "approve_supplier" | "issue_po" | "play_briefing" | "confirm" | "cancel" | "unknown",
   "arguments": {
     "customer": string or omit,
     "job": string or omit,
     "supplier": string or omit,
     "enquiry_id": string or omit,
     "enquiry_code": string or omit,
-    "job_id": string or omit
+    "job_id": string or omit,
+    "route": string or omit,
+    "ui_action": string or omit,
+    "target": string or omit,
+    "tab": string or omit,
+    "category": string or omit,
+    "search": string or omit,
+    "clear": boolean or omit,
+    "close": boolean or omit
   },
   "confidence": number between 0.0 and 1.0,
   "reply": "concise one-line spoken reply in the USER's language (Tamil script for Tamil, English for English)",
   "language": "en" | "ta" | "ta-Latn"
 }
-2. If confidence is low or action is unknown, set action to "unknown" and ask user to repeat or type. Never guess.`;
+2. Note speech-to-text phonetic slips: "filter chart" = "Filter Chat", "Decon plywood report" = "Deccan Plywood Depot". Match closest entity from Suppliers/Materials/Products/Enquiries above.
+3. If confidence is low or action is unknown, set action to "unknown" and ask user to repeat or type. Never guess writes.`;
 
       const raw = await callOpenAICompatibleJson(
         cfg.llm.groqBaseUrl,

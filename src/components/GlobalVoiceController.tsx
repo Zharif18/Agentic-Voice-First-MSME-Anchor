@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
@@ -11,9 +11,11 @@ import {
   MicOff,
   PhoneOff,
   Radio,
+  RefreshCw,
   RotateCcw,
   Send,
   Sparkles,
+  Square,
   Volume2,
   VolumeX,
   X,
@@ -28,15 +30,22 @@ import {
 } from "@/lib/voice/gemini-live-client";
 import { IntentParseResult, VoiceAction } from "@/lib/voice/intent-router";
 import { LiveUiEvent, ProposeActionType } from "@/lib/voice/live-schema";
+import { dispatchVoiceUiAction, PlatformUiActionName } from "@/lib/voice/ui-actions";
+import { WavMicRecorder } from "@/lib/voice/wav-recorder";
 
 type OpenCardEvent = Extract<LiveUiEvent, { type: "open_card" }>;
-type PendingLiveAction = Extract<LiveUiEvent, { type: "pending_action" }>["pendingAction"];
+type PendingLiveAction = Extract<
+  LiveUiEvent,
+  { type: "pending_action" }
+>["pendingAction"];
 
 interface CaptionLine {
   id: string;
   role: "user" | "agent";
   text: string;
 }
+
+const FALLBACK_STORAGE_KEY = "sme_anchor_voice_fallback";
 
 export function GlobalVoiceController({
   voiceEngine = "gemini-live",
@@ -47,15 +56,38 @@ export function GlobalVoiceController({
 }) {
   const router = useRouter();
 
-  // Active engine (starts from server meta, can fall back to groq-loop automatically)
   const [activeEngine, setActiveEngine] = useState<"gemini-live" | "groq-loop">(
     voiceEngine
   );
   const [fallbackNotice, setFallbackNotice] = useState<string | null>(null);
+  const manualEngineOverrideRef = useRef(false);
 
+  // Sync engine from server meta unless user fell back or switched manually
   useEffect(() => {
-    setActiveEngine(voiceEngine);
+    try {
+      const saved = sessionStorage.getItem(FALLBACK_STORAGE_KEY);
+      if (saved) {
+        setActiveEngine("groq-loop");
+        setFallbackNotice(saved);
+        return;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    if (!manualEngineOverrideRef.current) {
+      setActiveEngine(voiceEngine);
+    }
   }, [voiceEngine]);
+
+  const triggerAppRefresh = useCallback(async () => {
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("sme-anchor:refresh"));
+    }
+    router.refresh();
+    if (onRefreshNeeded) {
+      await Promise.resolve(onRefreshNeeded());
+    }
+  }, [onRefreshNeeded, router]);
 
   // =========================================================================
   // GEMINI LIVE STATE
@@ -67,24 +99,25 @@ export function GlobalVoiceController({
   const [liveStatusNote, setLiveStatusNote] = useState<string | null>(null);
   const [liveMuted, setLiveMuted] = useState(false);
 
-  // Captions: last two lines, fade after ~4s
   const [captions, setCaptions] = useState<CaptionLine[]>([]);
   const [captionsVisible, setCaptionsVisible] = useState(false);
   const captionFadeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // On-page cards opened by Live tools
   const [activeCard, setActiveCard] = useState<OpenCardEvent | null>(null);
   const [pendingLiveAction, setPendingLiveAction] =
     useState<PendingLiveAction | null>(null);
   const [executingLiveAction, setExecutingLiveAction] = useState(false);
 
   // =========================================================================
-  // GROQ FALLBACK LOOP STATE (preserved intact)
+  // GROQ LOOP STATE (16kHz WAV capture, clear Stop/Cancel/Refresh)
   // =========================================================================
   const [language, setLanguage] = useState<"auto" | "en" | "ta">("auto");
+  const [startingMic, setStartingMic] = useState(false);
   const [recording, setRecording] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
   const [processing, setProcessing] = useState(false);
+  const [refreshingState, setRefreshingState] = useState(false);
+
   const [lastTranscript, setLastTranscript] = useState<string | null>(null);
   const [lastDetectedLang, setLastDetectedLang] = useState<string | null>(null);
   const [lastLatencyMs, setLastLatencyMs] = useState<number | null>(null);
@@ -107,15 +140,17 @@ export function GlobalVoiceController({
   const [showTypedBox, setShowTypedBox] = useState(false);
   const [ttsEnabled, setTtsEnabled] = useState(true);
 
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const audioChunksRef = useRef<Blob[]>([]);
-  const timerRef = useRef<NodeJS.Timeout | null>(null);
-  const isHoldingRef = useRef(false);
+  const wavRecorderRef = useRef<WavMicRecorder | null>(null);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const groqStartCancelRef = useRef(false);
 
-  // Cleanup Live session on unmount
   useEffect(() => {
     return () => {
       liveClientRef.current?.stop();
+      wavRecorderRef.current?.cancel();
+      abortControllerRef.current?.abort();
+      if (timerRef.current) clearInterval(timerRef.current);
       if (captionFadeTimerRef.current) clearTimeout(captionFadeTimerRef.current);
     };
   }, []);
@@ -126,11 +161,7 @@ export function GlobalVoiceController({
 
     setCaptions((prev) => {
       const last = prev[prev.length - 1];
-      // Update same speaker line while turn is still streaming
-      if (last && last.role === update.role && !update.isFinal) {
-        return [...prev.slice(0, -1), { ...last, text: clean }].slice(-2);
-      }
-      if (last && last.role === update.role && update.isFinal) {
+      if (last && last.role === update.role) {
         return [...prev.slice(0, -1), { ...last, text: clean }].slice(-2);
       }
       return [
@@ -154,11 +185,20 @@ export function GlobalVoiceController({
     } else if (ev.type === "action_executed") {
       setPendingLiveAction(null);
       setLiveStatusNote(ev.summary);
-      if (onRefreshNeeded) {
-        Promise.resolve(onRefreshNeeded()).catch(() => {});
-      }
+      triggerAppRefresh().catch(() => {});
     } else if (ev.type === "clear_pending_action") {
       setPendingLiveAction(null);
+    } else if (ev.type === "navigate") {
+      router.push(ev.route);
+    } else if (ev.type === "ui_action") {
+      dispatchVoiceUiAction(ev.payload);
+      if (
+        ev.payload.route &&
+        typeof window !== "undefined" &&
+        window.location.pathname !== ev.payload.route
+      ) {
+        router.push(ev.payload.route);
+      }
     }
   }
 
@@ -172,6 +212,11 @@ export function GlobalVoiceController({
     }
 
     setFallbackNotice(null);
+    try {
+      sessionStorage.removeItem(FALLBACK_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
     setLiveMuted(false);
 
     const client = new GeminiLiveSessionClient({
@@ -183,17 +228,48 @@ export function GlobalVoiceController({
       onCaption: (caption) => pushCaption(caption),
       onUiEvent: (ev) => handleLiveUiEvent(ev),
       onFallback: (reason) => {
+        const noticeMsg = reason || "Gemini Live unavailable — using Groq fallback";
+        manualEngineOverrideRef.current = true;
         setActiveEngine("groq-loop");
         setLiveState("idle");
         setLiveConnStatus("fallback");
-        setFallbackNotice(
-          `Switched to Groq voice fallback (${reason})`
-        );
+        setFallbackNotice(noticeMsg);
+        try {
+          sessionStorage.setItem(FALLBACK_STORAGE_KEY, noticeMsg);
+        } catch {
+          // ignore
+        }
       },
     });
 
     liveClientRef.current = client;
     await client.start();
+  }
+
+  function switchToGroqManual() {
+    liveClientRef.current?.stop();
+    setLiveState("idle");
+    setLiveConnStatus("disconnected");
+    manualEngineOverrideRef.current = true;
+    setActiveEngine("groq-loop");
+    const notice = "Switched manually to Groq voice mode.";
+    setFallbackNotice(notice);
+    try {
+      sessionStorage.setItem(FALLBACK_STORAGE_KEY, notice);
+    } catch {
+      // ignore
+    }
+  }
+
+  function retryGeminiLive() {
+    manualEngineOverrideRef.current = false;
+    setFallbackNotice(null);
+    try {
+      sessionStorage.removeItem(FALLBACK_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+    setActiveEngine("gemini-live");
   }
 
   function toggleMuteLive() {
@@ -225,6 +301,7 @@ export function GlobalVoiceController({
       if (json.result?.summary) {
         pushCaption({ role: "agent", text: json.result.summary, isFinal: true });
       }
+      await triggerAppRefresh();
     } finally {
       setExecutingLiveAction(false);
     }
@@ -251,26 +328,36 @@ export function GlobalVoiceController({
   }
 
   // =========================================================================
-  // GROQ LOOP HANDLERS
+  // GROQ RECORDING TIMER (clean interval, no side effects inside state updater)
   // =========================================================================
   useEffect(() => {
-    if (recording) {
-      timerRef.current = setInterval(() => {
-        setRecordSeconds((sec) => {
-          if (sec >= 30) {
-            stopRecording();
-            return 30;
-          }
-          return sec + 1;
-        });
-      }, 1000);
-    } else {
-      if (timerRef.current) clearInterval(timerRef.current);
+    if (!recording) {
+      if (timerRef.current) {
+        clearInterval(timerRef.current);
+        timerRef.current = null;
+      }
+      return;
     }
+
+    timerRef.current = setInterval(() => {
+      setRecordSeconds((sec) => sec + 1);
+    }, 1000);
+
     return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
+      if (timerRef.current) {
+        clearInterval(timerRef.current);
+        timerRef.current = null;
+      }
     };
   }, [recording]);
+
+  // Enforce 30s hard cap cleanly outside setState updater
+  useEffect(() => {
+    if (recording && recordSeconds >= 30) {
+      void stopAndSendGroqRecording();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recording, recordSeconds]);
 
   function speakReply(text: string) {
     if (!ttsEnabled || typeof window === "undefined" || !("speechSynthesis" in window)) {
@@ -312,96 +399,140 @@ export function GlobalVoiceController({
     }
   }
 
-  async function startRecording() {
+  async function startGroqRecording() {
+    if (startingMic || recording || processing) return;
+
+    groqStartCancelRef.current = false;
+    setStartingMic(true);
+    setRecordSeconds(0);
+
+    const recorder = new WavMicRecorder();
+    wavRecorderRef.current = recorder;
+
     try {
-      setRecordSeconds(0);
-      audioChunksRef.current = [];
-
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
-        ? "audio/webm;codecs=opus"
-        : MediaRecorder.isTypeSupported("audio/webm")
-        ? "audio/webm"
-        : "audio/ogg";
-
-      const recorder = new MediaRecorder(stream, { mimeType });
-      mediaRecorderRef.current = recorder;
-
-      recorder.ondataavailable = (e) => {
-        if (e.data.size > 0) audioChunksRef.current.push(e.data);
-      };
-
-      recorder.onstop = async () => {
-        const fullBlob = new Blob(audioChunksRef.current, { type: mimeType });
-        stream.getTracks().forEach((track) => track.stop());
-        await processAudio(fullBlob);
-      };
-
-      recorder.start(200);
+      await recorder.start();
+      if (groqStartCancelRef.current) {
+        recorder.cancel();
+        wavRecorderRef.current = null;
+        return;
+      }
       setRecording(true);
     } catch (err) {
-      alert("Microphone error: " + (err instanceof Error ? err.message : String(err)));
+      recorder.cancel();
+      wavRecorderRef.current = null;
+      if (!groqStartCancelRef.current) {
+        setLastReply(
+          "Microphone error: " + (err instanceof Error ? err.message : String(err))
+        );
+      }
+    } finally {
+      setStartingMic(false);
     }
   }
 
-  function stopRecording() {
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
-      mediaRecorderRef.current.stop();
-    }
+  async function stopAndSendGroqRecording() {
+    if (!recording || !wavRecorderRef.current) return;
+
     setRecording(false);
-    isHoldingRef.current = false;
+    const result = wavRecorderRef.current.stop();
+    wavRecorderRef.current = null;
+
+    if (result.isSilent || result.blob.size === 0) {
+      setLastReply(
+        "No clear speech detected — hold closer to your mic or use the text box below."
+      );
+      return;
+    }
+
+    await processGroqWavAudio(result.blob);
   }
 
-  function handleMouseDown() {
-    isHoldingRef.current = true;
-    startRecording();
+  function cancelOrResetVoice() {
+    groqStartCancelRef.current = true;
+    wavRecorderRef.current?.cancel();
+    wavRecorderRef.current = null;
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+    setStartingMic(false);
+    setRecording(false);
+    setRecordSeconds(0);
+    setProcessing(false);
+    setLastTranscript(null);
+    setLastDetectedLang(null);
+    setLastLatencyMs(null);
+    setLastReply(null);
+    setPendingConfirm(null);
+    setCaptions([]);
+    setCaptionsVisible(false);
   }
 
-  function handleMouseUp() {
-    if (isHoldingRef.current) {
-      stopRecording();
+  async function handleRefreshVoiceAndPage() {
+    setRefreshingState(true);
+    try {
+      cancelOrResetVoice();
+      await triggerAppRefresh();
+    } finally {
+      setRefreshingState(false);
     }
   }
 
-  async function processAudio(blob: Blob) {
-    if (blob.size === 0) return;
+  async function processGroqWavAudio(blob: Blob) {
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
     setProcessing(true);
 
     try {
       const formData = new FormData();
-      formData.append("audio", blob, "voice.webm");
+      formData.append("audio", blob, "voice.wav");
       formData.append("language", language);
 
       const res = await fetch("/api/voice/transcribe", {
         method: "POST",
         body: formData,
+        signal: controller.signal,
       });
 
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Transcription failed");
 
-      const text = json.text || "";
-      setLastTranscript(text);
+      const text = (json.text || "").trim();
+      setLastTranscript(text || "(empty audio)");
       setLastDetectedLang(json.language || language);
-      setLastLatencyMs(json.latency_ms || 0);
-      pushCaption({ role: "user", text, isFinal: true });
+      setLastLatencyMs(json.latency_ms ?? 0);
 
-      if (text.trim()) {
-        await processIntent(text);
+      if (!text) {
+        setLastReply("Could not hear words clearly. Please try again or type your command.");
+        return;
       }
+
+      pushCaption({ role: "user", text, isFinal: true });
+      await processIntent(text, controller.signal);
     } catch (err) {
-      setLastReply("Error: " + (err instanceof Error ? err.message : "Failed to transcribe"));
+      if (err instanceof DOMException && err.name === "AbortError") {
+        return;
+      }
+      setLastReply(
+        "Error: " + (err instanceof Error ? err.message : "Failed to transcribe")
+      );
     } finally {
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+      }
       setProcessing(false);
     }
   }
 
-  async function processIntent(text: string) {
+  async function processIntent(text: string, signal?: AbortSignal) {
     setProcessing(true);
     try {
       const res = await fetch("/api/voice/intent", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal,
         body: JSON.stringify({
           transcript: text,
           context: {
@@ -446,16 +577,19 @@ export function GlobalVoiceController({
       }
 
       setPendingConfirm(null);
-      handleReadAction(intent.action);
+      handleReadAction(intent);
     } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        return;
+      }
       setLastReply(err instanceof Error ? err.message : "Voice command failed");
     } finally {
       setProcessing(false);
     }
   }
 
-  function handleReadAction(action: VoiceAction) {
-    switch (action) {
+  function handleReadAction(intent: IntentParseResult) {
+    switch (intent.action) {
       case "show_leads":
         router.push("/inbox");
         break;
@@ -466,11 +600,54 @@ export function GlobalVoiceController({
       case "show_best_supplier":
         router.push("/procurement");
         break;
+      case "navigate": {
+        const ALLOWED_ROUTES = new Set([
+          "/",
+          "/shop",
+          "/inbox",
+          "/inventory",
+          "/procurement",
+          "/jobs",
+          "/approvals",
+          "/suppliers",
+          "/audit",
+          "/voice-test",
+        ]);
+        const targetRoute = intent.arguments?.route;
+        if (targetRoute && ALLOWED_ROUTES.has(targetRoute)) {
+          router.push(targetRoute);
+        }
+        break;
+      }
+      case "ui_action": {
+        const uiAct = intent.arguments?.ui_action as PlatformUiActionName | undefined;
+        if (!uiAct) break;
+        const targetRoute = intent.arguments?.route;
+        dispatchVoiceUiAction({
+          action: uiAct,
+          route: targetRoute,
+          target: intent.arguments?.target,
+          tab: intent.arguments?.tab,
+          category: intent.arguments?.category,
+          search: intent.arguments?.search,
+          clear: intent.arguments?.clear,
+          close: intent.arguments?.close,
+        });
+        if (
+          targetRoute &&
+          typeof window !== "undefined" &&
+          window.location.pathname !== targetRoute
+        ) {
+          router.push(targetRoute);
+        }
+        break;
+      }
       case "play_briefing":
         fetch("/api/owner/briefing", { method: "POST" })
           .then((r) => r.json())
           .then((data) => {
             if (data.summaryText) {
+              setLastReply(data.summaryText);
               speakReply(data.summaryText);
             }
           })
@@ -489,20 +666,33 @@ export function GlobalVoiceController({
     setExecutingConfirm(true);
     try {
       if (item.action === "confirm_order") {
-        const enqId = (item.arguments.enquiry_id as string) || item.resolved_entity?.id;
+        const enqId =
+          (item.arguments.enquiry_id as string) || item.resolved_entity?.id;
         if (enqId) {
-          const res = await fetch(`/api/enquiries/${enqId}/confirm`, { method: "POST" });
+          const res = await fetch(`/api/enquiries/${enqId}/confirm`, {
+            method: "POST",
+          });
           const json = await res.json();
           if (res.ok) {
-            const successNote = `Order confirmed! Job ${json.result?.jobCode ?? "created"} + BOM initiated.`;
+            const successNote = `Order confirmed! Job ${
+              json.result?.jobCode ?? "created"
+            } + BOM initiated.`;
             setLastReply(successNote);
             speakReply(successNote);
+          } else {
+            throw new Error(json.error || "Order confirm failed");
           }
         }
       } else if (item.action === "send_rfq") {
         const rfqId = (item.arguments.rfq_id as string) || item.resolved_entity?.id;
         if (rfqId) {
-          await fetch(`/api/rfqs/${rfqId}/broadcast`, { method: "POST" });
+          const res = await fetch(`/api/rfqs/${rfqId}/broadcast`, {
+            method: "POST",
+          });
+          if (!res.ok) {
+            const json = await res.json().catch(() => ({}));
+            throw new Error(json.error || "RFQ broadcast failed");
+          }
           const note = "RFQ broadcasted on WhatsApp to verified suppliers.";
           setLastReply(note);
           speakReply(note);
@@ -518,7 +708,7 @@ export function GlobalVoiceController({
       }
 
       setPendingConfirm(null);
-      if (onRefreshNeeded) await onRefreshNeeded();
+      await triggerAppRefresh();
     } catch (err) {
       setLastReply(err instanceof Error ? err.message : "Execution failed");
     } finally {
@@ -536,7 +726,7 @@ export function GlobalVoiceController({
     } else {
       setLastTranscript(text);
       pushCaption({ role: "user", text, isFinal: true });
-      processIntent(text);
+      void processIntent(text);
     }
   }
 
@@ -587,17 +777,14 @@ export function GlobalVoiceController({
           <div className="bg-amber-50 border border-amber-300 text-amber-950 px-3 py-2 rounded-xl shadow-lg text-xs flex items-start gap-2 w-full">
             <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
             <div className="flex-1 min-w-0">
-              <div className="font-semibold">Groq Voice Fallback Active</div>
+              <div className="font-semibold">Groq Voice Mode Active</div>
               <div className="text-[11px] text-amber-800 break-words">
                 {fallbackNotice}
               </div>
             </div>
             <button
               type="button"
-              onClick={() => {
-                setFallbackNotice(null);
-                setActiveEngine("gemini-live");
-              }}
+              onClick={retryGeminiLive}
               className="text-[10px] font-semibold text-amber-900 underline shrink-0"
             >
               Retry Live
@@ -606,6 +793,7 @@ export function GlobalVoiceController({
               type="button"
               onClick={() => setFallbackNotice(null)}
               className="text-amber-700 hover:text-amber-950 shrink-0"
+              aria-label="Dismiss notice"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -648,7 +836,11 @@ export function GlobalVoiceController({
             </div>
 
             <p className="text-[11px] text-slate-400">
-              Say <strong className="text-emerald-400">&ldquo;Yes / Confirm / ஆமா / சரி&rdquo;</strong> or tap:
+              Say{" "}
+              <strong className="text-emerald-400">
+                &ldquo;Yes / Confirm / ஆமா / சரி&rdquo;
+              </strong>{" "}
+              or tap:
             </p>
 
             <div className="flex items-center gap-2 pt-1">
@@ -678,7 +870,6 @@ export function GlobalVoiceController({
         {/* ================================================================= */}
         {activeEngine === "gemini-live" && (
           <>
-            {/* Live Reconnect / Connection Status Pill */}
             {(liveState !== "idle" || liveConnStatus === "reconnecting") && (
               <div className="bg-slate-950/95 backdrop-blur-md text-white px-3 py-1.5 rounded-full border border-slate-800 shadow-lg flex items-center gap-2 text-[11px]">
                 <Radio
@@ -690,7 +881,7 @@ export function GlobalVoiceController({
                       : "text-slate-400 animate-spin"
                   }`}
                 />
-                <span className="font-medium capitalize">
+                <span className="font-medium">
                   {liveConnStatus === "reconnecting"
                     ? liveStatusNote || "Reconnecting..."
                     : liveState === "speaking"
@@ -705,7 +896,10 @@ export function GlobalVoiceController({
                 </span>
 
                 {liveState === "speaking" && (
-                  <span className="inline-flex items-end gap-0.5 h-3 ml-1" aria-hidden="true">
+                  <span
+                    className="inline-flex items-end gap-0.5 h-3 ml-1"
+                    aria-hidden="true"
+                  >
                     <span className="w-0.5 h-2 bg-emerald-400 animate-bounce rounded-full" />
                     <span className="w-0.5 h-3 bg-emerald-300 animate-pulse rounded-full" />
                     <span className="w-0.5 h-1.5 bg-emerald-400 animate-bounce rounded-full" />
@@ -714,11 +908,20 @@ export function GlobalVoiceController({
               </div>
             )}
 
-            {/* Floating Bottom-Right Voice Control Bar */}
             <div className="bg-slate-950/95 backdrop-blur-md p-1.5 rounded-full border border-slate-800 shadow-2xl flex items-center gap-1.5">
+              {liveState === "idle" && (
+                <button
+                  type="button"
+                  onClick={switchToGroqManual}
+                  className="px-2.5 py-1 rounded-full text-[11px] font-medium text-slate-300 hover:text-white hover:bg-slate-800 transition"
+                  title="Switch to Groq Voice (Push/Tap-to-talk)"
+                >
+                  Use Groq
+                </button>
+              )}
+
               {liveState !== "idle" && (
                 <>
-                  {/* Mute Control */}
                   <button
                     type="button"
                     onClick={toggleMuteLive}
@@ -737,7 +940,6 @@ export function GlobalVoiceController({
                     )}
                   </button>
 
-                  {/* End Control */}
                   <button
                     type="button"
                     onClick={toggleGeminiLive}
@@ -750,7 +952,6 @@ export function GlobalVoiceController({
                 </>
               )}
 
-              {/* Primary Floating Voice Icon (Tap toggles voice mode) */}
               <button
                 type="button"
                 onClick={toggleGeminiLive}
@@ -771,7 +972,6 @@ export function GlobalVoiceController({
                 aria-label="Toggle voice mode"
                 data-voice-state={liveState}
               >
-                {/* Pulsing ring when listening */}
                 {liveState === "listening" && !liveMuted && (
                   <span className="absolute inset-0 rounded-full ring-4 ring-emerald-400/50 animate-ping pointer-events-none" />
                 )}
@@ -793,7 +993,7 @@ export function GlobalVoiceController({
         )}
 
         {/* ================================================================= */}
-        {/* ENGINE 2: GROQ PUSH-TO-TALK FALLBACK LOOP                         */}
+        {/* ENGINE 2: GROQ TAP-TO-TALK FALLBACK LOOP                          */}
         {/* ================================================================= */}
         {activeEngine === "groq-loop" && (
           <>
@@ -802,18 +1002,16 @@ export function GlobalVoiceController({
                 <div className="flex items-center justify-between text-xs border-b border-slate-800/80 pb-1.5">
                   <span className="font-semibold text-emerald-400 flex items-center gap-1.5">
                     <Sparkles className="w-3.5 h-3.5" />
-                    Voice Command (Groq Fallback)
+                    Voice Command (Groq)
                   </span>
                   <div className="flex items-center gap-2 text-[10px] text-slate-400 font-mono">
                     {lastDetectedLang && <span>Lang: {lastDetectedLang}</span>}
                     {lastLatencyMs !== null && <span>• {lastLatencyMs}ms</span>}
                     <button
                       type="button"
-                      onClick={() => {
-                        setLastTranscript(null);
-                        setLastReply(null);
-                      }}
+                      onClick={cancelOrResetVoice}
                       className="text-slate-500 hover:text-white ml-1"
+                      aria-label="Clear voice panel"
                     >
                       <X className="w-3 h-3" />
                     </button>
@@ -825,14 +1023,25 @@ export function GlobalVoiceController({
                     <span className="text-[10px] uppercase font-bold text-slate-500 block">
                       Heard:
                     </span>
-                    <span className="italic font-medium">&ldquo;{lastTranscript}&rdquo;</span>
+                    <span className="italic font-medium">
+                      &ldquo;{lastTranscript}&rdquo;
+                    </span>
                   </div>
                 )}
 
                 {processing && (
-                  <div className="text-xs text-emerald-400 flex items-center gap-1.5 py-1">
-                    <RotateCcw className="w-3.5 h-3.5 animate-spin" />
-                    Processing via Groq Whisper &amp; Llama 3.3...
+                  <div className="text-xs text-emerald-400 flex items-center justify-between gap-2 py-1">
+                    <span className="flex items-center gap-1.5">
+                      <RotateCcw className="w-3.5 h-3.5 animate-spin" />
+                      Transcribing &amp; routing via Groq...
+                    </span>
+                    <button
+                      type="button"
+                      onClick={cancelOrResetVoice}
+                      className="text-[10px] text-rose-400 hover:text-rose-300 underline"
+                    >
+                      Cancel
+                    </button>
                   </div>
                 )}
 
@@ -881,15 +1090,18 @@ export function GlobalVoiceController({
                     </>
                   ) : (
                     <div className="text-slate-300 text-xs">
-                      Action: <strong className="text-white">{pendingConfirm.action}</strong>
+                      Action:{" "}
+                      <strong className="text-white">{pendingConfirm.action}</strong>
                     </div>
                   )}
                 </div>
 
                 <p className="text-[11px] text-slate-400">
-                  Say <strong className="text-emerald-400">&ldquo;Confirm&rdquo;</strong> /{" "}
-                  <strong className="text-emerald-400">&ldquo;ஆமா&rdquo;</strong> /{" "}
-                  <strong className="text-emerald-400">&ldquo;சரி&rdquo;</strong> into mic or tap below:
+                  Say{" "}
+                  <strong className="text-emerald-400">&ldquo;Confirm&rdquo;</strong>{" "}
+                  / <strong className="text-emerald-400">&ldquo;ஆமா&rdquo;</strong> /{" "}
+                  <strong className="text-emerald-400">&ldquo;சரி&rdquo;</strong> or
+                  tap below:
                 </p>
 
                 <div className="flex items-center gap-2 pt-1">
@@ -923,7 +1135,7 @@ export function GlobalVoiceController({
                   type="text"
                   value={typedCommand}
                   onChange={(e) => setTypedCommand(e.target.value)}
-                  placeholder="Type voice command (e.g. 'Confirm order for Shyamalan', 'Show stock')..."
+                  placeholder="Type command (e.g. 'Confirm order for Shyamalan', 'Show stock')..."
                   className="flex-1 px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-white text-xs placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
                 />
                 <button
@@ -936,12 +1148,13 @@ export function GlobalVoiceController({
               </form>
             )}
 
-            <div className="bg-slate-950/95 backdrop-blur-md p-2 rounded-full border border-slate-800 shadow-2xl flex items-center gap-2">
+            <div className="bg-slate-950/95 backdrop-blur-md p-2 rounded-full border border-slate-800 shadow-2xl flex items-center gap-1.5">
+              {/* Language Selector */}
               <div className="flex items-center bg-slate-900 rounded-full p-0.5 border border-slate-800 text-[11px] font-medium text-slate-400">
                 <button
                   type="button"
                   onClick={() => setLanguage("auto")}
-                  className={`px-2.5 py-1 rounded-full transition ${
+                  className={`px-2 py-1 rounded-full transition ${
                     language === "auto"
                       ? "bg-slate-800 text-white font-bold shadow-sm"
                       : "hover:text-slate-200"
@@ -958,12 +1171,12 @@ export function GlobalVoiceController({
                       : "hover:text-slate-200"
                   }`}
                 >
-                  English
+                  EN
                 </button>
                 <button
                   type="button"
                   onClick={() => setLanguage("ta")}
-                  className={`px-2.5 py-1 rounded-full transition ${
+                  className={`px-2 py-1 rounded-full transition ${
                     language === "ta"
                       ? "bg-slate-800 text-emerald-400 font-bold shadow-sm"
                       : "hover:text-slate-200"
@@ -973,6 +1186,7 @@ export function GlobalVoiceController({
                 </button>
               </div>
 
+              {/* Typed box toggle */}
               <button
                 type="button"
                 onClick={() => setShowTypedBox(!showTypedBox)}
@@ -981,7 +1195,7 @@ export function GlobalVoiceController({
                     ? "bg-slate-800 text-white border-slate-700"
                     : "bg-slate-900 text-slate-400 border-slate-800 hover:text-white"
                 }`}
-                title="Typed fallback box"
+                title="Typed command box"
               >
                 <ChevronUp
                   className={`w-3.5 h-3.5 transition-transform ${
@@ -990,6 +1204,7 @@ export function GlobalVoiceController({
                 />
               </button>
 
+              {/* TTS Mute toggle */}
               <button
                 type="button"
                 onClick={() => setTtsEnabled(!ttsEnabled)}
@@ -1007,41 +1222,79 @@ export function GlobalVoiceController({
                 )}
               </button>
 
+              {/* Reset & Refresh Page Data Button */}
               <button
                 type="button"
-                onMouseDown={handleMouseDown}
-                onMouseUp={handleMouseUp}
-                onTouchStart={handleMouseDown}
-                onTouchEnd={handleMouseUp}
+                onClick={handleRefreshVoiceAndPage}
+                className="p-2 rounded-full text-xs font-medium border bg-slate-900 text-slate-400 border-slate-800 hover:text-white transition"
+                title="Stop, clear voice state & refresh page data"
+                aria-label="Refresh voice and page data"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${refreshingState ? "animate-spin" : ""}`}
+                />
+              </button>
+
+              {/* Abort recording button when active */}
+              {(recording || startingMic) && (
+                <button
+                  type="button"
+                  onClick={cancelOrResetVoice}
+                  className="p-2 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition"
+                  title="Cancel recording without sending"
+                  aria-label="Cancel recording"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+
+              {/* Primary Tap-to-Talk / Stop & Send Button */}
+              <button
+                type="button"
+                disabled={processing}
                 onClick={() => {
-                  if (!isHoldingRef.current) {
-                    if (recording) stopRecording();
-                    else startRecording();
+                  if (startingMic) {
+                    cancelOrResetVoice();
+                  } else if (recording) {
+                    void stopAndSendGroqRecording();
+                  } else {
+                    void startGroqRecording();
                   }
                 }}
-                className={`px-4 py-2 rounded-full font-bold text-xs inline-flex items-center gap-2 transition select-none ${
+                className={`px-3.5 py-2 rounded-full font-bold text-xs inline-flex items-center gap-1.5 transition select-none disabled:opacity-60 ${
                   recording
-                    ? "bg-rose-600 text-white ring-4 ring-rose-600/40 animate-pulse"
+                    ? "bg-rose-600 hover:bg-rose-500 text-white ring-4 ring-rose-600/40"
+                    : startingMic
+                    ? "bg-amber-600 text-white"
                     : processing
                     ? "bg-slate-800 text-slate-300"
                     : "bg-emerald-600 hover:bg-emerald-500 text-white"
                 }`}
-                title="Push to talk: hold to speak, release to send"
+                title={
+                  recording
+                    ? "Tap to stop recording and send"
+                    : "Tap to speak, tap again to stop"
+                }
               >
-                {recording ? (
+                {startingMic ? (
                   <>
-                    <MicOff className="w-4 h-4 animate-spin" />
-                    <span>{recordSeconds}s (Release)</span>
+                    <RotateCcw className="w-3.5 h-3.5 animate-spin" />
+                    <span>Starting...</span>
+                  </>
+                ) : recording ? (
+                  <>
+                    <Square className="w-3.5 h-3.5 fill-current" />
+                    <span>{recordSeconds}s • Stop</span>
                   </>
                 ) : processing ? (
                   <>
-                    <RotateCcw className="w-4 h-4 animate-spin" />
-                    <span>Transcribing...</span>
+                    <RotateCcw className="w-3.5 h-3.5 animate-spin" />
+                    <span>Working...</span>
                   </>
                 ) : (
                   <>
-                    <Mic className="w-4 h-4" />
-                    <span>Hold to Talk</span>
+                    <Mic className="w-3.5 h-3.5" />
+                    <span>Tap to Speak</span>
                   </>
                 )}
               </button>

@@ -109,13 +109,22 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const actualType = audioFile.type || "audio/webm";
+    const actualName =
+      ("name" in audioFile && typeof audioFile.name === "string" && audioFile.name) ||
+      (actualType.includes("wav")
+        ? "audio.wav"
+        : actualType.includes("ogg")
+        ? "audio.ogg"
+        : "audio.webm");
+
     const adapter = getSpeechAdapter(requestedProvider);
     const result = await adapter.transcribe(audioFile, {
       language: requestedLanguage,
       provider: requestedProvider,
       prompt: customPrompt,
-      filename: "audio.webm",
-      contentType: audioFile.type || "audio/webm",
+      filename: actualName,
+      contentType: actualType,
     });
 
     const totalLatency = Math.round(performance.now() - start);

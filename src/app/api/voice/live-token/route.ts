@@ -69,13 +69,22 @@ export async function POST(req: NextRequest) {
 
     if (!upstreamRes.ok) {
       const errBody = await upstreamRes.text().catch(() => "");
-      const safeErr = sanitizeError(errBody, apiKey).slice(0, 300);
+      let upstreamReason = `HTTP ${upstreamRes.status}`;
+      try {
+        const parsedErr = JSON.parse(errBody) as { error?: { message?: string } };
+        if (parsedErr.error?.message) {
+          upstreamReason = sanitizeError(parsedErr.error.message, apiKey);
+        }
+      } catch {
+        // keep HTTP status
+      }
+      const safeErr = sanitizeError(errBody, apiKey).slice(0, 400);
       console.error(
         `[voice/live-token] Ephemeral token mint failed (${upstreamRes.status}): ${safeErr}`
       );
       return NextResponse.json(
         {
-          error: `Failed to mint Gemini Live ephemeral token (HTTP ${upstreamRes.status})`,
+          error: `Gemini Live rejected key/request: ${upstreamReason}`,
           fallbackEngine: "groq-loop",
         },
         { status: 502 }

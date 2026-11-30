@@ -20,6 +20,7 @@ import {
   type LiveUiEvent,
   type ProposeActionType,
 } from "@/lib/voice/live-schema";
+import type { PlatformUiActionName } from "@/lib/voice/ui-actions";
 
 export {
   ALL_LIVE_TOOL_NAMES,
@@ -120,6 +121,47 @@ const ToolArgsSchemas = {
     job_code: z.string().optional(),
   }),
   get_briefing: z.object({}),
+  navigate_page: z.object({
+    route: z.enum([
+      "/",
+      "/shop",
+      "/inbox",
+      "/inventory",
+      "/procurement",
+      "/jobs",
+      "/approvals",
+      "/suppliers",
+      "/audit",
+      "/voice-test",
+    ]),
+  }),
+  trigger_ui_action: z.object({
+    action: z.enum([
+      "filter_supplier_chat",
+      "refresh_quotes",
+      "simulate_quotes",
+      "filter_inbox_tab",
+      "open_lead_chat",
+      "toggle_whatsapp_settings",
+      "filter_inventory",
+      "open_restock_modal",
+      "refresh_stock",
+      "filter_jobs",
+      "inspect_job",
+      "filter_approvals_tab",
+      "filter_audit_tab",
+      "filter_shop_category",
+      "open_product_enquiry",
+      "listen_briefing",
+    ]),
+    route: z.string().optional(),
+    target: z.string().optional(),
+    tab: z.string().optional(),
+    category: z.string().optional(),
+    search: z.string().optional(),
+    clear: z.boolean().optional(),
+    close: z.boolean().optional(),
+  }),
   propose_confirm_order: z.object({
     customer: z.string().optional(),
     enquiry_code: z.string().optional(),
@@ -556,6 +598,61 @@ export async function executeLiveVoiceTool(params: {
         card: "briefing",
         title: "While You Were Away Briefing",
         data: payload,
+      },
+    };
+  }
+
+  if (toolName === "navigate_page") {
+    const { route } = argsParsed.data as z.infer<typeof ToolArgsSchemas.navigate_page>;
+    return {
+      ok: true,
+      tool: toolName,
+      result: { navigated: true, route },
+      uiEvent: {
+        type: "navigate",
+        route,
+      },
+    };
+  }
+
+  if (toolName === "trigger_ui_action") {
+    const data = argsParsed.data as z.infer<typeof ToolArgsSchemas.trigger_ui_action>;
+    const actionName = data.action as PlatformUiActionName;
+    const defaultRoutes: Record<PlatformUiActionName, string> = {
+      filter_supplier_chat: "/procurement",
+      refresh_quotes: "/procurement",
+      simulate_quotes: "/procurement",
+      filter_inbox_tab: "/inbox",
+      open_lead_chat: "/inbox",
+      toggle_whatsapp_settings: "/inbox",
+      filter_inventory: "/inventory",
+      open_restock_modal: "/inventory",
+      refresh_stock: "/inventory",
+      filter_jobs: "/jobs",
+      inspect_job: "/jobs",
+      filter_approvals_tab: "/approvals",
+      filter_audit_tab: "/audit",
+      filter_shop_category: "/shop",
+      open_product_enquiry: "/shop",
+      listen_briefing: "/",
+    };
+    const route = data.route ?? defaultRoutes[actionName];
+    return {
+      ok: true,
+      tool: toolName,
+      result: { triggered: true, action: actionName, route, target: data.target },
+      uiEvent: {
+        type: "ui_action",
+        payload: {
+          action: actionName,
+          route,
+          target: data.target,
+          tab: data.tab,
+          category: data.category,
+          search: data.search,
+          clear: data.clear,
+          close: data.close,
+        },
       },
     };
   }

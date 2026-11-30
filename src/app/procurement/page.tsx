@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { AppShell } from "@/components/AppShell";
 import { formatInr, formatShortDate, formatTimeAgo, useAnchorState } from "@/components/useAnchorState";
+import { useVoiceUiAction } from "@/components/useVoiceUiAction";
+import { findBestFuzzyMatch } from "@/lib/voice/ui-actions";
 import {
   Award,
   CheckCircle2,
@@ -28,6 +30,7 @@ export default function ProcurementPage() {
   const [broadcastingRfqId, setBroadcastingRfqId] = useState<string | null>(null);
   const [issuingPoForQuoteId, setIssuingPoForQuoteId] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  const chatFeedRef = useRef<HTMLElement | null>(null);
 
   // Auto-sync every 5s when Baileys is active so live supplier quotes appear immediately
   useEffect(() => {
@@ -48,6 +51,57 @@ export default function ProcurementPage() {
   const purchaseOrders = state?.purchase_orders ?? [];
   const messages = state?.whatsapp_messages ?? [];
   const pendingApprovals = state?.approvals.filter((a) => a.status === "pending") ?? [];
+
+  useVoiceUiAction(
+    ["filter_supplier_chat", "refresh_quotes", "simulate_quotes"],
+    (payload) => {
+      if (payload.action === "refresh_quotes") {
+        void refresh();
+        setMsg("Refreshed supplier quotations and WhatsApp feed.");
+        return;
+      }
+
+      if (payload.action === "simulate_quotes") {
+        const targetRfq =
+          (payload.target
+            ? findBestFuzzyMatch(payload.target, rfqs, (r) => `${r.rfq_number} ${r.title}`)
+            : null) ?? rfqs[rfqs.length - 1];
+        if (targetRfq) {
+          void handleSimulateQuotes(targetRfq.id);
+        } else {
+          setMsg("No active RFQ found to simulate quotes.");
+        }
+        return;
+      }
+
+      if (payload.action === "filter_supplier_chat") {
+        if (payload.clear || payload.close) {
+          setSelectedSupplierId(null);
+          setMsg("Cleared supplier chat filter (showing all suppliers).");
+          return;
+        }
+        const match = findBestFuzzyMatch(
+          payload.target,
+          suppliers,
+          (s) => `${s.name} ${s.contact_person} ${s.city}`
+        );
+        if (match) {
+          setSelectedSupplierId(match.id);
+          setMsg(`Filtered WhatsApp chat for ${match.name}.`);
+          setTimeout(() => {
+            chatFeedRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+          }, 100);
+        } else {
+          setMsg(
+            payload.target
+              ? `Could not find supplier matching "${payload.target}".`
+              : "Please specify which supplier chat to filter."
+          );
+        }
+      }
+    },
+    Boolean(state)
+  );
 
   async function handleBroadcastRfq(rfqId: string) {
     setBroadcastingRfqId(rfqId);
@@ -252,7 +306,7 @@ export default function ProcurementPage() {
         </section>
 
         {/* SECTION 2: WhatsApp Messages Feed / Preview with Suppliers */}
-        <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+        <section ref={chatFeedRef} className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
           <div className="flex items-center justify-between">
             <div>
               <h2 className="font-bold text-sm text-slate-900 flex items-center gap-2">

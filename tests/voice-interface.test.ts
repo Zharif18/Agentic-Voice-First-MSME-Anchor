@@ -256,7 +256,65 @@ describe("5. Schema Validation & Graceful Fallback", () => {
     expect(result.reply.length).toBeGreaterThan(0);
   });
 
-  it("enforces all 12 defined actions in schema", () => {
-    expect(VOICE_ACTIONS).toHaveLength(12);
+  it("parses page navigation commands cleanly (storefront, approvals, jobs)", () => {
+    const shop = deterministicParseIntent("Open storefront page.");
+    expect(shop.action).toBe("navigate");
+    expect(shop.arguments.route).toBe("/shop");
+
+    const approvals = deterministicParseIntent("Open approvals");
+    expect(approvals.action).toBe("navigate");
+    expect(approvals.arguments.route).toBe("/approvals");
+
+    const jobs = deterministicParseIntent("Show production jobs page");
+    expect(jobs.action).toBe("navigate");
+    expect(jobs.arguments.route).toBe("/jobs");
+  });
+
+  it("parses page UI button actions cleanly including fuzzy supplier Filter Chat", () => {
+    const suppliers = [
+      { id: "sup-1", name: "Sahyadri Timber & Boards" },
+      { id: "sup-2", name: "Deccan Plywood Depot" },
+      { id: "sup-3", name: "Precision Wood & Hardware Co." },
+      { id: "sup-4", name: "Kaveri Laminates & Boards" },
+    ];
+    const materials = [{ id: "mat-1", name: "18mm BWR Marine Plywood Sheet", code: "PLY-18" }];
+    const products = [{ id: "prod-1", name: "Modular Teak Executive Workstation", category: "Office Desks" }];
+    const enquiries = [{ id: "enq-1", enquiry_code: "ENQ-101", customer_name: "Shyamalan" }];
+    const jobs = [{ id: "job-1", job_code: "JOB-201", title: "Teak Dining" }];
+
+    // Exact phonetic slip from user's voice transcript!
+    const filterSup = deterministicParseIntent(
+      "The Decon plywood report filter the chart action. Click that button.",
+      { suppliers }
+    );
+    expect(filterSup.action).toBe("ui_action");
+    expect(filterSup.arguments.ui_action).toBe("filter_supplier_chat");
+    expect(filterSup.arguments.route).toBe("/procurement");
+    expect(filterSup.arguments.target).toBe("Deccan Plywood Depot");
+
+    const leadChat = deterministicParseIntent("Open chat for Shyamalan", { enquiries });
+    expect(leadChat.action).toBe("ui_action");
+    expect(leadChat.arguments.ui_action).toBe("open_lead_chat");
+    expect(leadChat.arguments.route).toBe("/inbox");
+    expect(leadChat.arguments.target).toBe("Shyamalan");
+
+    const restock = deterministicParseIntent("Restock marine plywood", { materials });
+    expect(restock.action).toBe("ui_action");
+    expect(restock.arguments.ui_action).toBe("open_restock_modal");
+    expect(restock.arguments.route).toBe("/inventory");
+
+    const inspectBom = deterministicParseIntent("Inspect BOM for JOB-201", { jobs });
+    expect(inspectBom.action).toBe("ui_action");
+    expect(inspectBom.arguments.ui_action).toBe("inspect_job");
+    expect(inspectBom.arguments.route).toBe("/jobs");
+
+    const shopInterest = deterministicParseIntent("Click I'm interested on Executive Workstation", { products });
+    expect(shopInterest.action).toBe("ui_action");
+    expect(shopInterest.arguments.ui_action).toBe("open_product_enquiry");
+    expect(shopInterest.arguments.route).toBe("/shop");
+  });
+
+  it("enforces all 14 defined actions in schema", () => {
+    expect(VOICE_ACTIONS).toHaveLength(14);
   });
 });

@@ -156,10 +156,37 @@ export class GeminiLiveSessionClient {
     this.setupComplete = false;
 
     try {
-      await this.ensureAudioPipeline();
+      // Pre-warm playback context synchronously inside user tap gesture
+      if (!this.playbackCtx || this.playbackCtx.state === "closed") {
+        this.playbackCtx = new AudioContext({ sampleRate: OUTPUT_SAMPLE_RATE });
+      }
+      if (this.playbackCtx.state === "suspended") {
+        await this.playbackCtx.resume();
+      }
+      if (!this.isSessionDesired) {
+        this.stopInternal();
+        return;
+      }
+
+      // Connect Live WebSocket & verify ephemeral token before capturing microphone
       await this.connectWebSocket(false);
+      if (!this.isSessionDesired) {
+        this.stopInternal();
+        return;
+      }
+
+      await this.ensureAudioPipeline();
+      if (!this.isSessionDesired) {
+        this.stopInternal();
+        return;
+      }
     } catch (err) {
+      if (!this.isSessionDesired) {
+        this.stopInternal();
+        return;
+      }
       const msg = err instanceof Error ? err.message : "Failed to start Gemini Live";
+      this.isSessionDesired = false;
       this.stopInternal();
       this.callbacks.onConnectionStatus("fallback", msg);
       this.callbacks.onFallback(msg);

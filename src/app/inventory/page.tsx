@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { formatInr, formatTimeAgo, useAnchorState } from "@/components/useAnchorState";
+import { useVoiceUiAction } from "@/components/useVoiceUiAction";
+import { findBestFuzzyMatch } from "@/lib/voice/ui-actions";
 import {
   AlertTriangle,
   ArrowDownCircle,
@@ -59,6 +61,65 @@ export default function InventoryPage() {
   });
 
   const categories = Array.from(new Set(materials.map((m) => m.category))).filter(Boolean);
+
+  useVoiceUiAction(
+    ["filter_inventory", "open_restock_modal", "refresh_stock"],
+    (payload) => {
+      if (payload.action === "refresh_stock") {
+        void refresh();
+        setMsg("Refreshed warehouse inventory levels.");
+        return;
+      }
+
+      if (payload.action === "filter_inventory") {
+        if (payload.clear) {
+          setSearchTerm("");
+          setSelectedCategory("all");
+          return;
+        }
+        if (payload.category) {
+          const catMatch =
+            payload.category.toLowerCase() === "all"
+              ? "all"
+              : findBestFuzzyMatch(payload.category, categories, (c) => c) ?? "all";
+          setSelectedCategory(catMatch);
+        }
+        if (payload.search !== undefined) {
+          setSearchTerm(payload.search);
+        } else if (payload.target && !payload.category) {
+          setSearchTerm(payload.target);
+        }
+        return;
+      }
+
+      if (payload.action === "open_restock_modal") {
+        if (payload.close) {
+          setAdjustingItem(null);
+          return;
+        }
+        const match = findBestFuzzyMatch(
+          payload.target,
+          itemsWithMetrics,
+          (i) => `${i.mat?.name ?? ""} ${i.mat?.code ?? ""}`
+        );
+        if (match) {
+          setAdjustingItem({
+            id: match.inv.id,
+            name: match.mat?.name ?? "Material",
+            current: match.inv.on_hand_qty,
+            unit: match.mat?.unit ?? "units",
+          });
+        } else {
+          setMsg(
+            payload.target
+              ? `No inventory material found matching "${payload.target}".`
+              : "Please specify which material to restock."
+          );
+        }
+      }
+    },
+    Boolean(state)
+  );
 
   async function handleAdjustStock(e: React.FormEvent) {
     e.preventDefault();

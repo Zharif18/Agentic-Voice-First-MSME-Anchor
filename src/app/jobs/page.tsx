@@ -2,8 +2,11 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
 import { formatInr, formatShortDate, JOB_STATE_LABELS, useAnchorState } from "@/components/useAnchorState";
+import { useVoiceUiAction } from "@/components/useVoiceUiAction";
+import { findBestFuzzyMatch } from "@/lib/voice/ui-actions";
 import { JOB_LIFECYCLE_STATES, JobLifecycleState } from "@/lib/types/domain";
 import {
   AlertTriangle,
@@ -20,6 +23,7 @@ import {
 } from "lucide-react";
 
 export default function JobsPage() {
+  const router = useRouter();
   const { state, meta, refresh } = useAnchorState();
   const [selectedState, setSelectedState] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
@@ -28,6 +32,50 @@ export default function JobsPage() {
   const jobs = state?.jobs ?? [];
   const customers = state?.customers ?? [];
   const jobMaterials = state?.job_materials ?? [];
+
+  useVoiceUiAction(
+    ["filter_jobs", "inspect_job"],
+    (payload) => {
+      if (payload.action === "filter_jobs") {
+        if (payload.clear) {
+          setSelectedState("all");
+          setSearchQuery("");
+          return;
+        }
+        if (payload.tab) {
+          const matchedState =
+            payload.tab.toLowerCase() === "all"
+              ? "all"
+              : JOB_LIFECYCLE_STATES.find(
+                  (s) =>
+                    s.toLowerCase().includes(payload.tab!.toLowerCase()) ||
+                    JOB_STATE_LABELS[s].toLowerCase().includes(payload.tab!.toLowerCase())
+                ) ?? "all";
+          setSelectedState(matchedState);
+        }
+        if (payload.search !== undefined) {
+          setSearchQuery(payload.search);
+        } else if (payload.target && !payload.tab) {
+          setSearchQuery(payload.target);
+        }
+        return;
+      }
+
+      if (payload.action === "inspect_job") {
+        const match =
+          (payload.target
+            ? findBestFuzzyMatch(payload.target, jobs, (j) => {
+                const c = customers.find((cust) => cust.id === j.customer_id);
+                return `${j.job_code} ${j.title} ${c?.name ?? ""}`;
+              })
+            : null) ?? jobs[jobs.length - 1];
+        if (match) {
+          router.push(`/jobs/${match.id}`);
+        }
+      }
+    },
+    Boolean(state)
+  );
 
   // Filter jobs
   const filteredJobs = jobs

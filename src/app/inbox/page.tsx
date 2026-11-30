@@ -5,6 +5,8 @@ import Link from "next/link";
 import { AppShell } from "@/components/AppShell";
 import { BaileysPanel } from "@/components/BaileysPanel";
 import { formatInr, formatShortDate, formatTimeAgo, useAnchorState } from "@/components/useAnchorState";
+import { useVoiceUiAction } from "@/components/useVoiceUiAction";
+import { findBestFuzzyMatch } from "@/lib/voice/ui-actions";
 import { Customer, Enquiry, WhatsAppMessage } from "@/lib/types/domain";
 import {
   ArrowRight,
@@ -50,6 +52,52 @@ export default function CustomerLeadsPage() {
   const messages = state?.whatsapp_messages ?? [];
   const jobs = state?.jobs ?? [];
   const pendingApprovals = state?.approvals.filter((a) => a.status === "pending") ?? [];
+
+  useVoiceUiAction(
+    ["filter_inbox_tab", "open_lead_chat", "toggle_whatsapp_settings"],
+    (payload) => {
+      if (payload.action === "filter_inbox_tab") {
+        const tab = (payload.tab || payload.target || "all").toLowerCase();
+        if (tab.includes("repl") || tab.includes("ready")) setActiveTab("replied");
+        else if (tab.includes("pend") || tab.includes("await")) setActiveTab("pending");
+        else if (tab.includes("conf")) setActiveTab("confirmed");
+        else setActiveTab("all");
+        return;
+      }
+
+      if (payload.action === "toggle_whatsapp_settings") {
+        setShowBaileysSettings(payload.close ? false : !showBaileysSettings);
+        return;
+      }
+
+      if (payload.action === "open_lead_chat") {
+        if (payload.close) {
+          setSelectedEnquiry(null);
+          return;
+        }
+        const match = findBestFuzzyMatch(
+          payload.target,
+          enquiries,
+          (e) => {
+            const c = customers.find((cust) => cust.id === e.customer_id);
+            return `${c?.name ?? ""} ${e.enquiry_code} ${e.product_name ?? ""}`;
+          }
+        );
+        if (match) {
+          setSelectedEnquiry(match);
+          const cust = customers.find((c) => c.id === match.customer_id);
+          setFeedback(`Opened WhatsApp thread for ${cust?.name ?? match.enquiry_code}.`);
+        } else {
+          setFeedback(
+            payload.target
+              ? `No customer lead found matching "${payload.target}".`
+              : "Please specify which customer's chat to open."
+          );
+        }
+      }
+    },
+    Boolean(state)
+  );
 
   // Sort: "Replied & Interested" first, then newest enquiries
   const sortedEnquiries = [...enquiries].sort((a, b) => {

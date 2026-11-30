@@ -39,6 +39,13 @@ export function useAnchorState() {
 
   useEffect(() => {
     refresh();
+    const handleRefreshEvent = () => {
+      refresh();
+    };
+    window.addEventListener("sme-anchor:refresh", handleRefreshEvent);
+    return () => {
+      window.removeEventListener("sme-anchor:refresh", handleRefreshEvent);
+    };
   }, [refresh]);
 
   return { state, meta, loading, error, refresh };

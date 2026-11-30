@@ -1,3 +1,5 @@
+import type { VoiceUiActionPayload } from "@/lib/voice/ui-actions";
+
 export const GEMINI_LIVE_SYSTEM_INSTRUCTION = [
   "You are the bilingual AI voice assistant for TeakCraft Modular Furniture (SME Anchor).",
   "Language rule: Always answer in the user's spoken language — English, Tamil (தமிழ்), or Tanglish.",
@@ -13,6 +15,8 @@ export const LIVE_READ_TOOLS = [
   "compare_quotes",
   "get_job_status",
   "get_briefing",
+  "navigate_page",
+  "trigger_ui_action",
 ] as const;
 
 export const LIVE_PROPOSE_TOOLS = [
@@ -73,6 +77,14 @@ export type LiveUiEvent =
   | {
       type: "clear_pending_action";
       reason?: string;
+    }
+  | {
+      type: "navigate";
+      route: string;
+    }
+  | {
+      type: "ui_action";
+      payload: VoiceUiActionPayload;
     };
 
 /**
@@ -176,6 +188,64 @@ export const GEMINI_LIVE_TOOL_DECLARATIONS = [
     parameters: {
       type: "OBJECT",
       properties: {},
+    },
+  },
+  {
+    name: "navigate_page",
+    description:
+      "Navigate the user to any page in SME Anchor (storefront /shop, leads /inbox, inventory /inventory, procurement /procurement, jobs /jobs, approvals /approvals, suppliers /suppliers, audit /audit, voice-test /voice-test, home /).",
+    behavior: "BLOCKING",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        route: {
+          type: "STRING",
+          description:
+            "Target route: '/shop', '/inbox', '/inventory', '/procurement', '/jobs', '/approvals', '/suppliers', '/audit', '/voice-test', or '/'.",
+        },
+      },
+      required: ["route"],
+    },
+  },
+  {
+    name: "trigger_ui_action",
+    description:
+      "Click a read-only UI button, filter, tab, chat drawer, or modal on a page (e.g., filter_supplier_chat on /procurement, open_lead_chat or filter_inbox_tab on /inbox, open_restock_modal or filter_inventory on /inventory, inspect_job on /jobs, filter_approvals_tab on /approvals, filter_audit_tab on /audit, open_product_enquiry or filter_shop_category on /shop).",
+    behavior: "BLOCKING",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        action: {
+          type: "STRING",
+          description:
+            "One of: filter_supplier_chat, refresh_quotes, simulate_quotes, filter_inbox_tab, open_lead_chat, toggle_whatsapp_settings, filter_inventory, open_restock_modal, refresh_stock, filter_jobs, inspect_job, filter_approvals_tab, filter_audit_tab, filter_shop_category, open_product_enquiry, listen_briefing.",
+        },
+        route: {
+          type: "STRING",
+          description: "Optional page route where this button lives.",
+        },
+        target: {
+          type: "STRING",
+          description: "Supplier name, customer name, material name, product name, or job code.",
+        },
+        tab: {
+          type: "STRING",
+          description: "Tab name (e.g. replied, pending, confirmed, history, all, whatsapp, audit).",
+        },
+        category: {
+          type: "STRING",
+          description: "Category filter name.",
+        },
+        clear: {
+          type: "BOOLEAN",
+          description: "Set true to clear filters.",
+        },
+        close: {
+          type: "BOOLEAN",
+          description: "Set true to close drawer/modal.",
+        },
+      },
+      required: ["action"],
     },
   },
   {
