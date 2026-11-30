@@ -171,7 +171,7 @@ export function OwnerVoiceBar({
         </div>
 
         {/* Language selector & Push to Talk button */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           <div className="flex items-center bg-slate-900 rounded-lg p-0.5 border border-slate-800">
             <button
               type="button"
@@ -197,7 +197,7 @@ export function OwnerVoiceBar({
             type="button"
             onClick={handlePushToTalk}
             disabled={listening || busy}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition ${
+            className={`inline-flex items-center justify-center gap-2 px-3.5 sm:px-4 py-2 rounded-lg text-xs font-semibold transition flex-1 sm:flex-initial ${
               listening
                 ? "bg-rose-600 text-white ring-4 ring-rose-600/30 animate-pulse"
                 : "bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm"

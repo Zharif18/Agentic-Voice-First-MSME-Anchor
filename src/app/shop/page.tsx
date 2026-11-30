@@ -133,23 +133,25 @@ export default function StorefrontPage() {
     <div className="min-h-screen bg-slate-900 text-slate-100 font-sans selection:bg-emerald-500 selection:text-white">
       {/* Top Editorial Navbar */}
       <header className="sticky top-0 z-40 bg-slate-950/85 backdrop-blur-md border-b border-slate-800/80">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="h-9 w-9 rounded-lg bg-emerald-600 text-white flex items-center justify-center font-bold shadow-md shadow-emerald-950/60">
-              <Factory className="w-5 h-5" />
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <div className="h-8 w-8 sm:h-9 sm:w-9 rounded-lg bg-emerald-600 text-white flex items-center justify-center font-bold shadow-md shadow-emerald-950/60 shrink-0">
+              <Factory className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="font-semibold text-sm tracking-tight text-white flex items-center gap-2">
-                <span>TeakCraft Modular</span>
-                <span className="text-[10px] font-mono text-emerald-400 bg-emerald-950/60 border border-emerald-800/60 px-1.5 py-0.2 rounded">
+                <span className="truncate">TeakCraft Modular</span>
+                <span className="hidden sm:inline-block text-[10px] font-mono text-emerald-400 bg-emerald-950/60 border border-emerald-800/60 px-1.5 py-0.2 rounded shrink-0">
                   Factory Direct
                 </span>
               </div>
-              <p className="text-[11px] text-slate-400">Commercial &amp; Architectural Systems • Pune MIDC</p>
+              <p className="hidden sm:block text-[11px] text-slate-400 truncate">
+                Commercial &amp; Architectural Systems • Pune MIDC
+              </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-3 text-xs">
+          <div className="flex items-center gap-2 sm:gap-3 text-xs shrink-0">
             <Link
               href="/samples"
               className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 transition"
@@ -158,10 +160,11 @@ export default function StorefrontPage() {
             </Link>
             <Link
               href="/"
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-medium border border-slate-700 transition"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-medium border border-slate-700 transition whitespace-nowrap"
             >
-              <span>Owner Command</span>
-              <ArrowUpRight className="w-3 h-3 text-slate-400" />
+              <span className="sm:hidden">Command</span>
+              <span className="hidden sm:inline">Owner Command</span>
+              <ArrowUpRight className="w-3 h-3 text-slate-400 shrink-0" />
             </Link>
           </div>
         </div>
@@ -227,13 +230,13 @@ export default function StorefrontPage() {
         )}
 
         {/* Category Pills */}
-        <div className="flex items-center justify-between flex-wrap gap-4 border-b border-slate-800 pb-4">
-          <div className="flex items-center gap-1.5 overflow-x-auto text-xs pb-1 sm:pb-0 scrollbar-none">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-800 pb-4 min-w-0">
+          <div className="flex items-center gap-1.5 w-full sm:w-auto max-w-full overflow-x-auto no-scrollbar text-xs pb-1 sm:pb-0">
             {categories.map((cat) => (
               <button
                 key={cat.id}
                 onClick={() => setActiveCategory(cat.id)}
-                className={`px-3 py-1.5 rounded-lg font-medium whitespace-nowrap transition-all ${
+                className={`px-3 py-1.5 rounded-lg font-medium whitespace-nowrap shrink-0 transition-all ${
                   activeCategory === cat.id
                     ? "bg-emerald-600 text-white shadow-xs"
                     : "text-slate-400 hover:text-white hover:bg-slate-800/70"
@@ -243,7 +246,7 @@ export default function StorefrontPage() {
               </button>
             ))}
           </div>
-          <div className="text-xs text-slate-400 font-medium">
+          <div className="text-xs text-slate-400 font-medium shrink-0">
             Showing <strong className="text-white">{filteredProducts.length}</strong> commercial designs
           </div>
         </div>

@@ -139,11 +139,11 @@ export default function ApprovalsPage() {
                   className="bg-white rounded-xl border border-slate-200 hover:border-slate-300 shadow-subtle p-5 space-y-4 transition"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                    <div className="flex items-center gap-2">
-                      <span className="px-2.5 py-0.5 text-[11px] uppercase font-bold tracking-wide rounded bg-blue-50 text-blue-800 border border-blue-200">
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                      <span className="px-2.5 py-0.5 text-[11px] uppercase font-bold tracking-wide rounded bg-blue-50 text-blue-800 border border-blue-200 shrink-0">
                         {app.approval_type.replace(/_/g, " ")}
                       </span>
-                      <span className="text-xs text-slate-400 font-mono">
+                      <span className="text-[11px] text-slate-400 font-mono break-all">
                         Key: {app.idempotency_key}
                       </span>
                     </div>

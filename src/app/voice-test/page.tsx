@@ -347,7 +347,7 @@ export default function VoiceTestPage() {
                     setManualText(s.text);
                     classifyVoiceIntent(s.text);
                   }}
-                  className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 text-xs transition"
+                  className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 text-xs transition text-left"
                 >
                   <strong className="text-emerald-400">{s.label}:</strong> {s.text}
                 </button>
@@ -358,7 +358,7 @@ export default function VoiceTestPage() {
 
         {/* 3-Way Side-by-Side Comparison Grid */}
         <div>
-          <div className="flex items-center justify-between mb-3">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 mb-3">
             <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
               <Globe className="w-4 h-4 text-emerald-600" />
               Side-by-Side Language Decoding Benchmark

@@ -216,7 +216,7 @@ export default function OverviewPage() {
                 <p className="text-xs text-slate-600 max-w-2xl">{latestComparison.summary}</p>
               </div>
 
-              <div className="flex items-center gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
                 <button
                   type="button"
                   onClick={playBriefingSpeech}
@@ -236,8 +236,56 @@ export default function OverviewPage() {
               </div>
             </div>
 
-            {/* Comparison Table */}
-            <div className="overflow-x-auto">
+            {/* Mobile Quote Comparison Cards */}
+            <div className="md:hidden space-y-2.5">
+              {latestScores.map((sc) => {
+                const row = latestComparison.normalized_rows.find(
+                  (r) => r.quotation_id === sc.quotation_id
+                );
+                if (!row) return null;
+                const isTop = sc.rank === 1;
+                return (
+                  <div
+                    key={sc.id}
+                    className={`p-3 rounded-xl border text-xs space-y-1.5 ${
+                      isTop
+                        ? "bg-emerald-50/50 border-emerald-200"
+                        : "bg-slate-50/60 border-slate-200"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-slate-900 flex items-center gap-1.5 min-w-0 truncate">
+                        {isTop ? (
+                          <span className="inline-flex items-center gap-0.5 text-amber-600 font-bold shrink-0">
+                            <Award className="w-3.5 h-3.5" /> #1
+                          </span>
+                        ) : (
+                          <span className="text-slate-500 shrink-0">#{sc.rank}</span>
+                        )}
+                        <span className="truncate">{row.supplier_name}</span>
+                      </span>
+                      <span className="font-bold text-slate-900 tabular-nums shrink-0">
+                        {formatInr(row.total_landed_inr)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-slate-600">
+                      <span>Lead: {row.lead_time_days} days</span>
+                      {isTop && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                          AI Pick (Needs Approval)
+                        </span>
+                      )}
+                    </div>
+                    {!isTop && sc.rationale && (
+                      <div className="text-[11px] text-slate-500">{sc.rationale}</div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop Comparison Table */}
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-xs text-left">
                 <thead className="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
                   <tr>
@@ -409,15 +457,15 @@ export default function OverviewPage() {
                 readyEnquiries.slice(0, 4).map((enq) => {
                   const cust = customers.find((c) => c.id === enq.customer_id);
                   return (
-                    <div key={enq.id} className="py-3 flex items-center justify-between gap-3">
-                      <div>
-                        <div className="font-semibold text-xs text-slate-900 flex items-center gap-2">
+                    <div key={enq.id} className="py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3">
+                      <div className="min-w-0">
+                        <div className="font-semibold text-xs text-slate-900 flex flex-wrap items-center gap-2">
                           <span>{cust?.name || "Customer"}</span>
                           <span className="text-[10px] font-mono font-medium text-slate-400">
                             {enq.enquiry_code}
                           </span>
                         </div>
-                        <div className="text-[11px] text-slate-600 mt-0.5">
+                        <div className="text-[11px] text-slate-600 mt-0.5 break-words">
                           {enq.quantity}x {enq.product_name} • {formatInr(enq.estimated_quote_inr ?? 0)}
                         </div>
                         <div className="text-[10px] text-slate-400 font-mono mt-0.5">
@@ -427,7 +475,7 @@ export default function OverviewPage() {
 
                       <Link
                         href="/inbox"
-                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-[11px] shrink-0"
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-[11px] shrink-0 w-fit"
                       >
                         Review &amp; Place Order
                       </Link>
@@ -469,11 +517,11 @@ export default function OverviewPage() {
                   const mat = materials.find((m) => m.id === sh.material_id);
                   const job = jobs.find((j) => j.id === sh.job_id);
                   return (
-                    <div key={sh.id} className="py-3 flex items-center justify-between gap-3">
-                      <div>
-                        <div className="font-semibold text-xs text-slate-900 flex items-center gap-2">
+                    <div key={sh.id} className="py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3">
+                      <div className="min-w-0">
+                        <div className="font-semibold text-xs text-slate-900 flex flex-wrap items-center gap-2">
                           <span>{mat?.name}</span>
-                          <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-rose-100 text-rose-800">
+                          <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-rose-100 text-rose-800 shrink-0">
                             Shortage: {sh.shortage_qty} {mat?.unit}
                           </span>
                         </div>
@@ -484,7 +532,7 @@ export default function OverviewPage() {
 
                       <Link
                         href="/procurement"
-                        className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold text-[11px] shrink-0"
+                        className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold text-[11px] shrink-0 w-fit"
                       >
                         RFQ Broadcast
                       </Link>

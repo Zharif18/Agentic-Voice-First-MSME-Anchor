@@ -207,11 +207,11 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
           {/* Left Column: BOM Matrix & Procurement */}
           <div className="lg:col-span-2 space-y-6">
             {/* BOM Table */}
-            <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-3">
-              <div className="flex items-center justify-between">
+            <div className="bg-white rounded-xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                 <div>
                   <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                    <Layers className="w-4 h-4 text-emerald-600" />
+                    <Layers className="w-4 h-4 text-emerald-600 shrink-0" />
                     Bill of Materials (BOM) &amp; Inventory ATP
                   </h2>
                   <p className="text-xs text-slate-500 mt-0.5">
@@ -219,14 +219,63 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
                   </p>
                 </div>
                 {shortages.length > 0 && (
-                  <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200 flex items-center gap-1.5">
+                  <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200 flex items-center gap-1.5 w-fit shrink-0">
                     <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
                     {shortages.length} Shortage Detected
                   </span>
                 )}
               </div>
 
-              <div className="overflow-x-auto">
+              {/* Mobile BOM Cards (< md) */}
+              <div className="md:hidden space-y-2.5">
+                {jobMaterials.map((jm) => {
+                  const mat = state?.materials.find((m) => m.id === jm.material_id);
+                  const bom = jobBoms.find((b) => b.material_id === jm.material_id);
+                  const isDeficit = jm.shortage_qty > 0;
+                  return (
+                    <div key={jm.id} className="rounded-xl border border-slate-200 p-3 space-y-2 text-xs bg-slate-50/50">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-semibold text-slate-900">{mat?.name ?? "Raw Material"}</div>
+                          <div className="text-[10px] text-slate-400 font-mono">{mat?.code}</div>
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-semibold border shrink-0 ${
+                            isDeficit
+                              ? "bg-amber-50 text-amber-800 border-amber-200"
+                              : "bg-emerald-50 text-emerald-800 border-emerald-200"
+                          }`}
+                        >
+                          {jm.status}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-2 text-[11px] bg-white rounded-lg p-2 border border-slate-100 text-center">
+                        <div>
+                          <span className="text-[10px] text-slate-400 block">Required</span>
+                          <strong className="font-mono text-slate-900">{jm.required_qty} {mat?.unit}</strong>
+                        </div>
+                        <div>
+                          <span className="text-[10px] text-slate-400 block">ATP</span>
+                          <strong className="font-mono text-slate-700">{jm.available_atp_qty} {mat?.unit}</strong>
+                        </div>
+                        <div>
+                          <span className="text-[10px] text-slate-400 block">Balance</span>
+                          {isDeficit ? (
+                            <strong className="font-mono text-amber-700">-{jm.shortage_qty} {mat?.unit}</strong>
+                          ) : (
+                            <strong className="text-emerald-700">Covered</strong>
+                          )}
+                        </div>
+                      </div>
+                      <div className="text-[10px] text-slate-500">
+                        BOM / Unit: {bom?.qty_per_unit} {mat?.unit} (+{bom?.wastage_pct}%)
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
                     <tr>

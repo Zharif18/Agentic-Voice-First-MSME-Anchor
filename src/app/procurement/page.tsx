@@ -209,7 +209,7 @@ export default function ProcurementPage() {
 
         {/* SECTION 1: Suppliers Directory Table */}
         <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
             <div>
               <h2 className="font-bold text-sm text-slate-900 flex items-center gap-2">
                 <Users className="w-4 h-4 text-emerald-600" />
@@ -219,12 +219,62 @@ export default function ProcurementPage() {
                 Registered vendors tagged by materials supplied and historical performance.
               </p>
             </div>
-            <span className="text-[10px] font-medium text-slate-500 bg-slate-100 px-2.5 py-1 rounded-full">
-              Click any supplier to filter WhatsApp logs
+            <span className="text-[10px] font-medium text-slate-500 bg-slate-100 px-2.5 py-1 rounded-full w-fit">
+              Tap a supplier to filter WhatsApp logs
             </span>
           </div>
 
-          <div className="overflow-x-auto">
+          {/* Mobile Supplier Cards (< md) */}
+          <div className="md:hidden space-y-2.5">
+            {suppliers.map((sup) => {
+              const isSelected = selectedSupplierId === sup.id;
+              const suppliedMats = (sup.categories ?? []).map((code: string) => {
+                const mat = materials.find((m) => m.code === code || m.category === code);
+                return mat?.name || code;
+              });
+              return (
+                <div
+                  key={sup.id}
+                  onClick={() => setSelectedSupplierId(isSelected ? null : sup.id)}
+                  className={`rounded-xl border p-3 space-y-2 text-xs cursor-pointer transition ${
+                    isSelected ? "border-emerald-400 bg-emerald-50/40" : "border-slate-200 bg-slate-50/40"
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-slate-900">{sup.name}</div>
+                      <div className="text-[11px] text-slate-500">{sup.contact_person} • {sup.city}</div>
+                      <div className="font-mono text-[11px] text-slate-700 mt-0.5 inline-flex items-center gap-1">
+                        <Phone className="w-3 h-3 text-emerald-600" />+{sup.whatsapp_phone}
+                      </div>
+                    </div>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 shrink-0">
+                      {sup.reliability_score}%
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap gap-1">
+                    {suppliedMats.map((m: string, idx: number) => (
+                      <span key={idx} className="px-2 py-0.5 rounded text-[10px] bg-white border border-slate-200 text-slate-700">
+                        {m}
+                      </span>
+                    ))}
+                  </div>
+
+                  <div className="flex items-center justify-between text-[11px] pt-1 border-t border-slate-200/70">
+                    <span className="text-slate-600">
+                      {sup.on_time_rate}% on-time • {sup.avg_lead_time_days}d lead
+                    </span>
+                    <span className="text-emerald-700 font-semibold underline">
+                      {isSelected ? "Showing Chat" : "Filter Chat"}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-xs text-left">
               <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
                 <tr>
@@ -483,7 +533,7 @@ export default function ProcurementPage() {
 
                     {/* Quotation Comparison Table */}
                     <div className="bg-white rounded-lg border border-slate-200 overflow-hidden mt-3">
-                      <div className="p-2.5 bg-slate-100 font-semibold text-xs text-slate-800 border-b border-slate-200 flex items-center justify-between">
+                      <div className="p-2.5 bg-slate-100 font-semibold text-xs text-slate-800 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
                         <span>Landed Cost &amp; Quality Comparison Table</span>
                         {comparison?.summary && (
                           <span className="text-[11px] text-emerald-800 font-normal">
@@ -492,7 +542,68 @@ export default function ProcurementPage() {
                         )}
                       </div>
 
-                      <table className="w-full text-xs text-left">
+                      {/* Mobile Quote Comparison Cards (< md) */}
+                      <div className="md:hidden divide-y divide-slate-100">
+                        {rfqQuotes.length === 0 ? (
+                          <div className="p-4 text-center text-slate-500 text-xs">
+                            No quotes submitted yet. Tap &ldquo;Simulate Incoming Quotes&rdquo; or open one of the mobile links above.
+                          </div>
+                        ) : (
+                          rfqQuotes.map((quote) => {
+                            const sup = suppliers.find((s) => s.id === quote.supplier_id);
+                            const score = rankedQuotes.find((s) => s.quotation_id === quote.id);
+                            const isTop = score?.rank === 1;
+                            const isSelected = quote.status === "selected";
+                            return (
+                              <div key={quote.id} className={`p-3 space-y-2 text-xs ${isTop ? "bg-emerald-50/40" : ""}`}>
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <div className="font-semibold text-slate-900 flex items-center gap-1.5">
+                                      {isTop ? (
+                                        <span className="inline-flex items-center gap-0.5 text-amber-600 font-bold">
+                                          <Award className="w-3.5 h-3.5" /> #1
+                                        </span>
+                                      ) : score ? (
+                                        <span className="text-slate-500 font-bold">#{score.rank}</span>
+                                      ) : null}
+                                      <span className="truncate">{sup?.name || "Supplier"}</span>
+                                    </div>
+                                    <div className="text-[10px] text-slate-500 font-mono">+{sup?.whatsapp_phone}</div>
+                                  </div>
+                                  <div className="text-right shrink-0">
+                                    <div className="font-bold text-slate-900 tabular-nums">{formatInr(quote.total_landed_inr)}</div>
+                                    <div className="text-[10px] text-slate-500">Landed</div>
+                                  </div>
+                                </div>
+                                <div className="flex items-center justify-between text-[11px] text-slate-600">
+                                  <span>Rate: {formatInr(quote.items[0]?.unit_price ?? 0)} • {quote.lead_time_days}d</span>
+                                  {score && <span className="font-semibold text-slate-800">{score.total_weighted_score.toFixed(1)}/100</span>}
+                                </div>
+                                <div className="flex items-center justify-between gap-2 pt-1">
+                                  <span className="text-[10px] text-slate-500">{quote.payment_terms || "Standard 30 Days"}</span>
+                                  {isSelected ? (
+                                    <span className="px-2 py-1 rounded bg-blue-100 text-blue-800 font-bold text-[10px]">
+                                      PO Issued
+                                    </span>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      disabled={issuingPoForQuoteId === quote.id}
+                                      onClick={() => handleSelectSupplierAndIssuePo(rfq.id, quote.supplier_id, quote.id)}
+                                      className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-[11px] disabled:opacity-50"
+                                    >
+                                      {issuingPoForQuoteId === quote.id ? "Issuing PO..." : "Issue PO"}
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+
+                      <div className="hidden md:block overflow-x-auto">
+                        <table className="w-full text-xs text-left">
                         <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
                           <tr>
                             <th className="p-2.5 w-16 text-center">Rank</th>
@@ -599,6 +710,7 @@ export default function ProcurementPage() {
                           )}
                         </tbody>
                       </table>
+                      </div>
                     </div>
                   </div>
                 );

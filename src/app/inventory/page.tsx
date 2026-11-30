@@ -224,8 +224,8 @@ export default function InventoryPage() {
         </div>
 
         {/* Search & Category Filter */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 flex-1 max-w-md">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="flex items-center gap-2 flex-1 sm:max-w-md w-full">
             <div className="relative w-full">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
               <input
@@ -238,10 +238,10 @@ export default function InventoryPage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 overflow-x-auto text-xs">
+          <div className="flex items-center gap-1.5 w-full sm:w-auto max-w-full overflow-x-auto no-scrollbar text-xs pb-1 sm:pb-0">
             <button
               onClick={() => setSelectedCategory("all")}
-              className={`px-3 py-1.5 rounded-lg font-medium transition ${
+              className={`px-3 py-1.5 rounded-lg font-medium whitespace-nowrap shrink-0 transition ${
                 selectedCategory === "all"
                   ? "bg-slate-900 text-white"
                   : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"
@@ -253,7 +253,7 @@ export default function InventoryPage() {
               <button
                 key={cat}
                 onClick={() => setSelectedCategory(cat)}
-                className={`px-3 py-1.5 rounded-lg font-medium capitalize transition ${
+                className={`px-3 py-1.5 rounded-lg font-medium capitalize whitespace-nowrap shrink-0 transition ${
                   selectedCategory === cat
                     ? "bg-slate-900 text-white"
                     : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"
@@ -265,8 +265,83 @@ export default function InventoryPage() {
           </div>
         </div>
 
-        {/* The Clean Single-Page Inventory Table */}
-        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
+        {/* Mobile Inventory Cards (< md) */}
+        <div className="md:hidden space-y-3">
+          {filteredItems.map(({ inv, mat, atp, isShortage, shortageAmount }) => (
+            <div
+              key={inv.id}
+              className={`bg-white rounded-xl border p-3.5 space-y-2.5 shadow-xs ${
+                isShortage ? "border-rose-300 bg-rose-50/20" : "border-slate-200"
+              }`}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="font-semibold text-sm text-slate-900 leading-snug">{mat?.name}</div>
+                  <div className="flex items-center gap-2 mt-1 flex-wrap">
+                    <span className="font-mono text-[10px] text-slate-500">{mat?.code}</span>
+                    <span className="capitalize px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-medium">
+                      {mat?.category}
+                    </span>
+                  </div>
+                </div>
+                {isShortage ? (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 inline-flex items-center gap-1 shrink-0">
+                    <AlertTriangle className="w-2.5 h-2.5" />
+                    Fill {shortageAmount} {mat?.unit}
+                  </span>
+                ) : (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-800 inline-flex items-center gap-1 shrink-0">
+                    <CheckCircle2 className="w-2.5 h-2.5" />
+                    In Stock
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-4 gap-2 text-[11px] bg-slate-50 rounded-lg p-2.5 border border-slate-100 text-center">
+                <div>
+                  <span className="text-[10px] text-slate-400 block">On Hand</span>
+                  <strong className="text-slate-900">{inv.on_hand_qty}</strong>
+                </div>
+                <div>
+                  <span className="text-[10px] text-slate-400 block">Reserved</span>
+                  <strong className="text-slate-700">{inv.reserved_qty}</strong>
+                </div>
+                <div>
+                  <span className="text-[10px] text-slate-400 block">Incoming</span>
+                  <strong className="text-blue-700">{inv.incoming_qty > 0 ? `+${inv.incoming_qty}` : "—"}</strong>
+                </div>
+                <div>
+                  <span className="text-[10px] text-slate-400 block">ATP</span>
+                  <strong className={isShortage ? "text-rose-700" : "text-emerald-700"}>{atp}</strong>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                <span>
+                  Reorder level: <strong className="text-slate-700">{mat?.reorder_level} {mat?.unit}</strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setAdjustingItem({
+                      id: inv.id,
+                      name: mat?.name ?? "Material",
+                      current: inv.on_hand_qty,
+                      unit: mat?.unit ?? "units",
+                    })
+                  }
+                  className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 font-semibold text-[11px] text-slate-800 inline-flex items-center gap-1"
+                >
+                  <Plus className="w-3 h-3 text-emerald-600" />
+                  Restock
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* The Clean Single-Page Desktop Inventory Table (>= md) */}
+        <div className="hidden md:block bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
           <div className="overflow-x-auto">
             <table className="w-full text-xs text-left">
               <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">

@@ -9,6 +9,12 @@
     --foreground: 222 47% 11%;
   }
 
+  html,
+  body {
+    max-width: 100%;
+    overflow-x: clip;
+  }
+
   body {
     background-color: #f8fafc;
     color: #0f172a;
@@ -17,6 +23,19 @@
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
   }
+
+  /* Prevent wide tables or code blocks from blowing out flex containers */
+  * {
+    min-width: 0;
+  }
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 
 /* Tabular figures for numbers, currency & dates */

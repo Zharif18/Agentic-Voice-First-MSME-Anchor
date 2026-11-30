@@ -50,9 +50,11 @@ const FALLBACK_STORAGE_KEY = "sme_anchor_voice_fallback";
 export function GlobalVoiceController({
   voiceEngine = "gemini-live",
   onRefreshNeeded,
+  hasBottomNav = false,
 }: {
   voiceEngine?: "gemini-live" | "groq-loop";
   onRefreshNeeded?: () => Promise<void> | void;
+  hasBottomNav?: boolean;
 }) {
   const router = useRouter();
 
@@ -751,7 +753,9 @@ export function GlobalVoiceController({
       {/* Bottom-center Transparent Captions (last 2 lines, auto-fade after 4s) */}
       {captions.length > 0 && (
         <div
-          className={`fixed bottom-20 md:bottom-8 left-1/2 -translate-x-1/2 z-40 pointer-events-none max-w-xl w-full px-4 text-center transition-opacity duration-500 ${
+          className={`fixed ${
+            hasBottomNav ? "bottom-32 md:bottom-20" : "bottom-20 md:bottom-16"
+          } left-1/2 -translate-x-1/2 z-40 pointer-events-none max-w-[calc(100vw-2rem)] sm:max-w-xl w-full px-4 text-center transition-opacity duration-500 ${
             captionsVisible ? "opacity-100" : "opacity-0"
           }`}
           aria-live="polite"
@@ -774,7 +778,11 @@ export function GlobalVoiceController({
       )}
 
       {/* Floating Voice Dock at Bottom-Right */}
-      <div className="fixed bottom-16 md:bottom-5 right-5 z-50 flex flex-col items-end gap-2.5 max-w-sm sm:max-w-md font-sans">
+      <div
+        className={`fixed ${
+          hasBottomNav ? "bottom-[4.5rem] md:bottom-5" : "bottom-4 md:bottom-5"
+        } right-3 sm:right-5 z-50 flex flex-col items-end gap-2 max-w-[calc(100vw-1.5rem)] sm:max-w-md font-sans`}
+      >
         {/* Fallback Notice Banner */}
         {fallbackNotice && (
           <div className="bg-amber-50 border border-amber-300 text-amber-950 px-3 py-2 rounded-xl shadow-lg text-xs flex items-start gap-2 w-full">
@@ -1151,7 +1159,7 @@ export function GlobalVoiceController({
               </form>
             )}
 
-            <div className="bg-slate-950/95 backdrop-blur-md p-2 rounded-full border border-slate-800 shadow-2xl flex items-center gap-1.5">
+            <div className="bg-slate-950/95 backdrop-blur-md p-1.5 sm:p-2 rounded-2xl sm:rounded-full border border-slate-800 shadow-2xl flex flex-wrap sm:flex-nowrap items-center justify-end gap-1 sm:gap-1.5 max-w-full">
               {/* Language Selector */}
               <div className="flex items-center bg-slate-900 rounded-full p-0.5 border border-slate-800 text-[11px] font-medium text-slate-400">
                 <button

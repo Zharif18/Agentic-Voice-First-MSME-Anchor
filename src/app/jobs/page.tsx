@@ -230,7 +230,7 @@ export default function JobsPage() {
                   <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                     {/* Primary Left Details */}
                     <div className="space-y-1.5 flex-1 min-w-0">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="font-mono text-xs font-bold text-slate-900 px-2 py-0.5 bg-slate-100 rounded border border-slate-200">
                           {job.job_code}
                         </span>
@@ -245,13 +245,13 @@ export default function JobsPage() {
                         >
                           {JOB_STATE_LABELS[job.status]}
                         </span>
-                        <span className="text-slate-400 text-xs">•</span>
+                        <span className="text-slate-400 text-xs hidden sm:inline">•</span>
                         <span className="text-xs text-slate-500">
                           Target: <strong className="text-slate-700">{formatShortDate(job.target_delivery_date)}</strong>
                         </span>
                       </div>
 
-                      <h2 className="text-sm font-bold text-slate-900 truncate">
+                      <h2 className="text-sm font-bold text-slate-900 line-clamp-2 sm:truncate">
                         {job.title}
                       </h2>
 

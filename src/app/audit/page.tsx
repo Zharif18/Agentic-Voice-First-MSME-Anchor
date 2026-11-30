@@ -102,7 +102,7 @@ export default function AuditPage() {
             </p>
           </div>
 
-          <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-lg">
+          <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 p-1 rounded-lg w-fit max-w-full">
             <button
               onClick={() => setActiveTab("all")}
               className={`px-3 py-1.5 rounded-md text-xs font-semibold transition ${
@@ -214,12 +214,12 @@ export default function AuditPage() {
                     const isOutbound = m.direction === "outbound";
                     return (
                       <div key={m.id} className="py-3 space-y-1.5 hover:bg-slate-50/50 rounded-lg px-2 -mx-2 transition">
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-1.5 font-semibold text-xs text-slate-900">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5 font-semibold text-xs text-slate-900 min-w-0">
                             {isOutbound ? (
-                              <ArrowUpRight className="w-3.5 h-3.5 text-blue-600" />
+                              <ArrowUpRight className="w-3.5 h-3.5 text-blue-600 shrink-0" />
                             ) : (
-                              <ArrowDownLeft className="w-3.5 h-3.5 text-emerald-600" />
+                              <ArrowDownLeft className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                             )}
                             <span className="uppercase text-[11px] font-bold text-slate-700">{m.direction}</span>
                             <span className="text-slate-400">•</span>
@@ -228,7 +228,7 @@ export default function AuditPage() {
                           </div>
 
                           <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-mono font-semibold uppercase ${
+                            className={`px-2 py-0.5 rounded text-[10px] font-mono font-semibold uppercase shrink-0 ${
                               m.status === "delivered" || m.status === "sent"
                                 ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
                                 : "bg-slate-100 text-slate-700"
@@ -238,7 +238,7 @@ export default function AuditPage() {
                           </span>
                         </div>
 
-                        <div className="text-slate-700 text-xs bg-slate-50 p-2.5 rounded-lg border border-slate-100 leading-relaxed font-sans">
+                        <div className="text-slate-700 text-xs bg-slate-50 p-2.5 rounded-lg border border-slate-100 leading-relaxed font-sans break-words">
                           {m.body}
                         </div>
 
