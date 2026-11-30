@@ -1,0 +1,22 @@
+# Start the whole app with ONE command:   docker compose up --build
+# Then open http://localhost:3000
+#
+# No API keys and no .env file are required. Without keys the app runs in
+# DEMO_MODE with seeded data, simulated WhatsApp, and a deterministic local
+# intent extractor. Voice/LLM features that need a key show a "key not set" state.
+services:
+  app:
+    build: .
+    container_name: sme-anchor
+    ports:
+      - "3000:3000"
+    # Optional: values from .env override the defaults below. File may be absent.
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:3000}
+      DEMO_MODE: ${DEMO_MODE:-true}
+      WHATSAPP_PROVIDER: ${WHATSAPP_PROVIDER:-simulation}
+      LLM_PROVIDER: ${LLM_PROVIDER:-mock}
+    restart: unless-stopped
