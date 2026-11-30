@@ -55,7 +55,7 @@ export default function VoiceTestPage() {
       transcript: "",
       detectedLanguage: "—",
       latencyMs: 0,
-      provider: "groq",
+      provider: "sarvam",
       loading: false,
     },
     en: {
@@ -64,7 +64,7 @@ export default function VoiceTestPage() {
       transcript: "",
       detectedLanguage: "—",
       latencyMs: 0,
-      provider: "groq",
+      provider: "sarvam",
       loading: false,
     },
     ta: {
@@ -73,7 +73,7 @@ export default function VoiceTestPage() {
       transcript: "",
       detectedLanguage: "—",
       latencyMs: 0,
-      provider: "groq",
+      provider: "sarvam",
       loading: false,
     },
   });

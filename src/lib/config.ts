@@ -82,7 +82,13 @@ export function getConfig() {
       geminiApiKey: process.env.GEMINI_API_KEY ?? "",
     },
     stt: {
-      provider: (process.env.STT_PROVIDER ?? "groq").toLowerCase() as "groq" | "browser" | "gnani",
+      provider: (process.env.STT_PROVIDER ?? "sarvam").toLowerCase() as
+        | "sarvam"
+        | "groq"
+        | "browser"
+        | "gnani",
+      sarvamApiKey: process.env.SARVAM_API_KEY ?? "",
+      sarvamModel: process.env.SARVAM_STT_MODEL ?? "saaras:v4",
       groqApiKey: process.env.GROQ_API_KEY ?? "",
       groqBaseUrl: process.env.GROQ_BASE_URL ?? "https://api.groq.com/openai/v1",
       whisperModel: process.env.WHISPER_MODEL ?? "whisper-large-v3",

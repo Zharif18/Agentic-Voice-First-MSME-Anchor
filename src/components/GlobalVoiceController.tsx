@@ -120,6 +120,7 @@ export function GlobalVoiceController({
 
   const [lastTranscript, setLastTranscript] = useState<string | null>(null);
   const [lastDetectedLang, setLastDetectedLang] = useState<string | null>(null);
+  const [lastSttProvider, setLastSttProvider] = useState<string | null>(null);
   const [lastLatencyMs, setLastLatencyMs] = useState<number | null>(null);
   const [lastReply, setLastReply] = useState<string | null>(null);
   const [pendingConfirm, setPendingConfirm] = useState<{
@@ -462,6 +463,7 @@ export function GlobalVoiceController({
     setProcessing(false);
     setLastTranscript(null);
     setLastDetectedLang(null);
+    setLastSttProvider(null);
     setLastLatencyMs(null);
     setLastReply(null);
     setPendingConfirm(null);
@@ -502,6 +504,7 @@ export function GlobalVoiceController({
       const text = (json.text || "").trim();
       setLastTranscript(text || "(empty audio)");
       setLastDetectedLang(json.language || language);
+      setLastSttProvider(json.provider || "sarvam");
       setLastLatencyMs(json.latency_ms ?? 0);
 
       if (!text) {
@@ -1002,7 +1005,7 @@ export function GlobalVoiceController({
                 <div className="flex items-center justify-between text-xs border-b border-slate-800/80 pb-1.5">
                   <span className="font-semibold text-emerald-400 flex items-center gap-1.5">
                     <Sparkles className="w-3.5 h-3.5" />
-                    Voice Command (Groq)
+                    Voice Command ({lastSttProvider === "groq" ? "Groq" : "Sarvam"} STT)
                   </span>
                   <div className="flex items-center gap-2 text-[10px] text-slate-400 font-mono">
                     {lastDetectedLang && <span>Lang: {lastDetectedLang}</span>}
@@ -1033,7 +1036,7 @@ export function GlobalVoiceController({
                   <div className="text-xs text-emerald-400 flex items-center justify-between gap-2 py-1">
                     <span className="flex items-center gap-1.5">
                       <RotateCcw className="w-3.5 h-3.5 animate-spin" />
-                      Transcribing &amp; routing via Groq...
+                      Transcribing speech &amp; routing...
                     </span>
                     <button
                       type="button"

@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { NextRequest } from "next/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { POST as transcribePost } from "@/app/api/voice/transcribe/route";
 import { resetDemoState } from "@/lib/db/store";
 import {
   deterministicParseIntent,
@@ -8,6 +10,10 @@ import {
   VOICE_ACTIONS,
 } from "@/lib/voice/intent-router";
 import {
+  SarvamClientLike,
+  SarvamSpeechAdapter,
+} from "@/lib/voice/sarvam-adapter";
+import {
   BrowserSpeechAdapter,
   GnaniSpeechAdapter,
   GroqSpeechAdapter,
@@ -15,13 +21,22 @@ import {
   VOCABULARY_PROMPT,
 } from "@/lib/voice/speech-adapter";
 
+const originalFetch = globalThis.fetch;
+
 beforeEach(() => {
   process.env.DEMO_MODE = "true";
   process.env.WHATSAPP_PROVIDER = "simulation";
   process.env.WHATSAPP_SIMULATION_MODE = "true";
   process.env.LLM_PROVIDER = "mock";
-  process.env.STT_PROVIDER = "groq";
+  delete process.env.STT_PROVIDER;
+  process.env.SARVAM_API_KEY = "sk_test_sarvam_secret_key_999";
+  process.env.GROQ_API_KEY = "gsk_test_groq_secret_key_999";
   resetDemoState();
+});
+
+afterEach(() => {
+  globalThis.fetch = originalFetch;
+  vi.restoreAllMocks();
 });
 
 describe("1. English Voice Commands (5 test cases)", () => {
@@ -179,14 +194,132 @@ describe("3. Confirmation Gating & Write Action Safety", () => {
 });
 
 describe("4. Speech Adapter & Provider Routing", () => {
-  it("defaults to Groq speech adapter", () => {
-    const adapter = getSpeechAdapter();
-    expect(adapter).toBeInstanceOf(GroqSpeechAdapter);
+  it("defaults to SarvamSpeechAdapter and routes Groq/Browser/Gnani adapters", () => {
+    expect(getSpeechAdapter()).toBeInstanceOf(SarvamSpeechAdapter);
+    expect(getSpeechAdapter("sarvam")).toBeInstanceOf(SarvamSpeechAdapter);
+    expect(getSpeechAdapter("groq")).toBeInstanceOf(GroqSpeechAdapter);
+    expect(getSpeechAdapter("browser")).toBeInstanceOf(BrowserSpeechAdapter);
   });
 
-  it("returns BrowserSpeechAdapter when requested", () => {
-    const adapter = getSpeechAdapter("browser");
-    expect(adapter).toBeInstanceOf(BrowserSpeechAdapter);
+  it("calls Sarvam speechToText.transcribe with saaras:v4 and maps auto/en/ta correctly", async () => {
+    const calls: Array<Record<string, unknown>> = [];
+    const mockClient: SarvamClientLike = {
+      speechToText: {
+        transcribe: vi.fn(async (req) => {
+          calls.push(req as unknown as Record<string, unknown>);
+          return {
+            transcript: "Show leads",
+            language_code: (req as unknown as { language_code?: string }).language_code ?? "en-IN",
+          };
+        }),
+      },
+    };
+
+    const adapter = new SarvamSpeechAdapter("sk_test_sarvam_secret_key_999", mockClient);
+    const wavBytes = new Uint8Array([82, 73, 70, 70]);
+
+    // 1. auto -> omits language_code
+    const resAuto = await adapter.transcribe(wavBytes, { language: "auto" });
+    expect(resAuto.provider).toBe("sarvam");
+    expect(resAuto.text).toBe("Show leads");
+    expect(calls[0]).toMatchObject({
+      model: "saaras:v4",
+      mode: "transcribe",
+      sample_rate: 16000,
+    });
+    expect("language_code" in calls[0]).toBe(false);
+
+    // 2. en -> passes "en-IN"
+    const resEn = await adapter.transcribe(wavBytes, { language: "en" });
+    expect(resEn.language).toBe("en-IN");
+    expect(calls[1]).toMatchObject({
+      model: "saaras:v4",
+      mode: "transcribe",
+      sample_rate: 16000,
+      language_code: "en-IN",
+    });
+
+    // 3. ta -> passes "ta-IN"
+    const resTa = await adapter.transcribe(wavBytes, { language: "ta" });
+    expect(resTa.language).toBe("ta-IN");
+    expect(calls[2]).toMatchObject({
+      model: "saaras:v4",
+      mode: "transcribe",
+      sample_rate: 16000,
+      language_code: "ta-IN",
+    });
+  });
+
+  it("never logs or exposes SARVAM_API_KEY when Sarvam throws an error", async () => {
+    const secret = "sk_test_sarvam_secret_key_999";
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const failingClient: SarvamClientLike = {
+      speechToText: {
+        transcribe: vi.fn(async () => {
+          throw new Error(`Unauthorized subscription key ${secret}`);
+        }),
+      },
+    };
+
+    const adapter = new SarvamSpeechAdapter(secret, failingClient);
+    let caughtMsg = "";
+    try {
+      await adapter.transcribe(new Uint8Array([1, 2, 3, 4]), { language: "en" });
+    } catch (err) {
+      caughtMsg = err instanceof Error ? err.message : String(err);
+    }
+
+    expect(caughtMsg).toContain("[REDACTED]");
+    expect(caughtMsg).not.toContain(secret);
+    for (const callArgs of errorSpy.mock.calls) {
+      expect(callArgs.join(" ")).not.toContain(secret);
+    }
+  });
+
+  it("falls back automatically to Groq Whisper in /api/voice/transcribe when Sarvam fails or key missing", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const secretSarvam = "sk_test_sarvam_secret_key_999";
+    process.env.SARVAM_API_KEY = secretSarvam;
+
+    // 1st fetch: Sarvam fails with error containing secret; 2nd fetch: Groq succeeds
+    let fetchCount = 0;
+    globalThis.fetch = vi.fn(async (input) => {
+      fetchCount += 1;
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("sarvam")) {
+        return new Response(`Sarvam upstream error using ${secretSarvam}`, { status: 502 });
+      }
+      return new Response(JSON.stringify({ text: "Open storefront page", language: "english" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }) as unknown as typeof fetch;
+
+    const audioBase64 = Buffer.from("RIFF0000WAVEfmt ").toString("base64");
+    const req = new NextRequest("http://localhost:3000/api/voice/transcribe", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        audioBase64,
+        language: "en",
+        mimeType: "audio/wav",
+        filename: "voice.wav",
+      }),
+    });
+
+    const res = await transcribePost(req);
+    const json = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(fetchCount).toBeGreaterThanOrEqual(2);
+    expect(json.provider).toBe("groq");
+    expect(json.fallback_from).toBe("sarvam");
+    expect(json.text).toBe("Open storefront page");
+    expect(JSON.stringify(json)).not.toContain(secretSarvam);
+    for (const callArgs of warnSpy.mock.calls) {
+      expect(callArgs.join(" ")).not.toContain(secretSarvam);
+    }
   });
 
   it("throws clear error for Gnani adapter stub", async () => {

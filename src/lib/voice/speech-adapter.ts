@@ -1,7 +1,8 @@
 import { getConfig } from "@/lib/config";
+import { SarvamSpeechAdapter } from "@/lib/voice/sarvam-adapter";
 
 export type SttLanguage = "auto" | "en" | "ta";
-export type SttProvider = "groq" | "browser" | "gnani";
+export type SttProvider = "sarvam" | "groq" | "browser" | "gnani";
 
 export interface TranscribeOptions {
   language?: SttLanguage;
@@ -168,11 +169,15 @@ export class GnaniSpeechAdapter implements SpeechAdapter {
   }
 }
 
+export { SarvamSpeechAdapter };
+
 export function getSpeechAdapter(requestedProvider?: SttProvider): SpeechAdapter {
   const cfg = getConfig();
   const provider = requestedProvider ?? cfg.stt.provider;
 
   switch (provider) {
+    case "sarvam":
+      return new SarvamSpeechAdapter();
     case "groq":
       return new GroqSpeechAdapter();
     case "browser":
@@ -180,6 +185,6 @@ export function getSpeechAdapter(requestedProvider?: SttProvider): SpeechAdapter
     case "gnani":
       return new GnaniSpeechAdapter();
     default:
-      return new GroqSpeechAdapter();
+      return new SarvamSpeechAdapter();
   }
 }

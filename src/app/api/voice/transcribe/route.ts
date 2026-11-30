@@ -1,11 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { getSpeechAdapter, SttLanguage, SttProvider } from "@/lib/voice/speech-adapter";
 import { getConfig } from "@/lib/config";
+import { sanitizeSecretError } from "@/lib/voice/sarvam-adapter";
+import {
+  getSpeechAdapter,
+  SttLanguage,
+  SttProvider,
+  TranscriptionResult,
+} from "@/lib/voice/speech-adapter";
 
 const QueryOrFieldSchema = z.object({
   language: z.enum(["auto", "en", "ta"]).optional().default("auto"),
-  provider: z.enum(["groq", "browser", "gnani"]).optional(),
+  provider: z.enum(["sarvam", "groq", "browser", "gnani"]).optional(),
   prompt: z.string().max(1000).optional(),
 });
 
@@ -118,14 +124,39 @@ export async function POST(req: NextRequest) {
         ? "audio.ogg"
         : "audio.webm");
 
-    const adapter = getSpeechAdapter(requestedProvider);
-    const result = await adapter.transcribe(audioFile, {
+    const cfg = getConfig();
+    const effectiveProvider: SttProvider = requestedProvider ?? cfg.stt.provider;
+    const transcribeOpts = {
       language: requestedLanguage,
-      provider: requestedProvider,
+      provider: effectiveProvider,
       prompt: customPrompt,
       filename: actualName,
       contentType: actualType,
-    });
+    };
+
+    let result: TranscriptionResult;
+    let fallbackFrom: SttProvider | undefined;
+
+    if (effectiveProvider === "sarvam") {
+      try {
+        const sarvamAdapter = getSpeechAdapter("sarvam");
+        result = await sarvamAdapter.transcribe(audioFile, transcribeOpts);
+      } catch (sarvamErr) {
+        const safeSarvamErr = sanitizeSecretError(sarvamErr, cfg.stt.sarvamApiKey);
+        console.warn(
+          `[voice/transcribe] Sarvam STT failed (${safeSarvamErr}); falling back to Groq Whisper.`
+        );
+        fallbackFrom = "sarvam";
+        const groqAdapter = getSpeechAdapter("groq");
+        result = await groqAdapter.transcribe(audioFile, {
+          ...transcribeOpts,
+          provider: "groq",
+        });
+      }
+    } else {
+      const adapter = getSpeechAdapter(effectiveProvider);
+      result = await adapter.transcribe(audioFile, transcribeOpts);
+    }
 
     const totalLatency = Math.round(performance.now() - start);
 
@@ -133,29 +164,35 @@ export async function POST(req: NextRequest) {
       text: result.text,
       language: result.language,
       provider: result.provider,
+      ...(fallbackFrom ? { fallback_from: fallbackFrom } : {}),
       latency_ms: totalLatency,
     });
   } catch (err) {
     const totalLatency = Math.round(performance.now() - start);
     const cfg = getConfig();
-    const hasKey = Boolean(cfg.stt.groqApiKey);
+    const hasSarvamKey = Boolean(cfg.stt.sarvamApiKey);
+    const hasGroqKey = Boolean(cfg.stt.groqApiKey);
 
-    const errorMessage =
+    const rawErrorMessage =
       err instanceof Error
         ? err.message
         : "Voice transcription error occurred";
+    const errorMessage = sanitizeSecretError(
+      sanitizeSecretError(rawErrorMessage, cfg.stt.sarvamApiKey),
+      cfg.stt.groqApiKey
+    );
 
-    // Clean error reporting without exposing sensitive headers or crashing
-    const friendlyError = !hasKey
-      ? "GROQ_API_KEY missing from environment. Set GROQ_API_KEY to enable voice transcription."
-      : errorMessage;
+    const friendlyError =
+      !hasSarvamKey && !hasGroqKey
+        ? "SARVAM_API_KEY and GROQ_API_KEY missing from environment. Configure at least one STT key."
+        : errorMessage;
 
     return NextResponse.json(
       {
         error: friendlyError,
         text: "",
         language: requestedLanguage,
-        provider: requestedProvider ?? cfg.stt.provider ?? "groq",
+        provider: requestedProvider ?? cfg.stt.provider ?? "sarvam",
         latency_ms: totalLatency,
       },
       { status: 500 }
