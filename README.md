@@ -2,7 +2,7 @@
 
 > Voice-first, WhatsApp-native operations platform for manufacturing MSMEs.
 
-## 1. What it does
+## 1.How it functions?
 
 SME Anchor is a standalone, voice-first, WhatsApp-native operations system built for Indian manufacturing MSMEs (demonstrated on TeakCraft Modular Furniture Pvt. Ltd., Pune MIDC, backed by 33 Supabase PostgreSQL tables). It converts unstructured buyer WhatsApp messages into 3-item Bills of Materials (BOM), Available-to-Promise (ATP) stock calculations, shortage Purchase Requisitions (PR), multi-supplier RFQs with zero-login mobile quote links (`/quote/[token]`), and ranked landed-cost vendor comparisons—while enforcing idempotent owner approval gates and a 22-state immutable audit trail before any external commitment executes.
 
