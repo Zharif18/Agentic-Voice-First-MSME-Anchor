@@ -2,7 +2,7 @@
 
 > Voice-first, WhatsApp-native operations platform for manufacturing MSMEs.
 
-## 1. What it does
+## 1.How it functions?
 
 SME Anchor is a standalone, voice-first, WhatsApp-native operations system built for Indian manufacturing MSMEs (demonstrated on TeakCraft Modular Furniture Pvt. Ltd., Pune MIDC, backed by 33 Supabase PostgreSQL tables). It converts unstructured buyer WhatsApp messages into 3-item Bills of Materials (BOM), Available-to-Promise (ATP) stock calculations, shortage Purchase Requisitions (PR), multi-supplier RFQs with zero-login mobile quote links (`/quote/[token]`), and ranked landed-cost vendor comparisons—while enforcing idempotent owner approval gates and a 22-state immutable audit trail before any external commitment executes.
 
@@ -100,7 +100,20 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Open `http://localhost:3000`.
+Or run everything with Docker (no `.env` or API keys required). From the project
+folder, use this single command:
+
+```powershell
+docker compose up --build
+```
+
+Compose builds the app and automatically pulls the `node:22-slim` base image if
+needed; you do not need to run `docker pull` separately. Open
+`http://localhost:3000` and leave the terminal running while you use the app.
+
+Press **Ctrl+C** in that terminal to stop the app. Alternatively, run
+`docker compose down` from the project folder. To start it again, use
+`docker compose up`; add `--build` when you want to rebuild the image.
 
 ## Screenshot Index (Pages 1–12)
 

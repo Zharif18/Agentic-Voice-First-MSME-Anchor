@@ -22,8 +22,8 @@ COPY --chown=node:node --from=build /app/node_modules ./node_modules
 COPY --chown=node:node --from=build /app/.next ./.next
 COPY --chown=node:node --from=build /app/public ./public
 COPY --chown=node:node --from=build /app/next.config.ts ./next.config.ts
-# The demo store (.demo-store.json) and WhatsApp sessions are written to /app,
-# so the non-root "node" user must own it.
+# The demo store and WhatsApp sessions are created at runtime under /app.
+RUN mkdir -p /app/.baileys-sessions && chown -R node:node /app
 USER node
 EXPOSE 3000
 CMD ["npm", "run", "start", "--", "-H", "0.0.0.0", "-p", "3000"]
