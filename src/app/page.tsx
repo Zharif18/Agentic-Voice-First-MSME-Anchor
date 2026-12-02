@@ -1,546 +1,528 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { AppShell } from "@/components/AppShell";
-import { OwnerVoiceBar } from "@/components/OwnerVoiceBar";
-import { formatInr, formatShortDate, formatTimeAgo, JOB_STATE_LABELS, useAnchorState } from "@/components/useAnchorState";
-import { useVoiceUiAction } from "@/components/useVoiceUiAction";
+import { useAnchorState } from "@/components/useAnchorState";
 import {
-  AlertTriangle,
+  CAPABILITY_TILES,
+  dispatchOpenVoicePanel,
+  dispatchVoicePhrase,
+  GUIDED_TOUR_STEPS,
+  HERO_STATS,
+  loadCompletedTourSteps,
+  saveCompletedTourSteps,
+  toggleTourStepCompletion,
+  VOICE_CHEAT_PHRASES,
+} from "@/lib/voice/hub-guide";
+import {
+  ArrowDownRight,
   ArrowRight,
   ArrowUpRight,
-  Award,
-  Box,
+  Check,
   CheckCircle2,
-  ChevronRight,
-  ClipboardList,
-  Clock,
-  Layers,
-  MessageCircle,
-  MessageSquare,
+  ClipboardCheck,
+  Compass,
+  Copy,
+  Keyboard,
+  Languages,
+  Mic,
+  Play,
   PlayCircle,
-  Send,
-  ShieldAlert,
+  RotateCcw,
   ShieldCheck,
   Sparkles,
-  Truck,
-  Users,
-  Volume2,
-  Wifi,
 } from "lucide-react";
 
-export default function OverviewPage() {
-  const { state, meta, loading, refresh } = useAnchorState();
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+export default function StartHereHubPage() {
+  const { state, meta, refresh } = useAnchorState();
+  const [completedSteps, setCompletedSteps] = useState<string[]>([]);
+  const [activeStepIndex, setActiveStepIndex] = useState<number>(0);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [lastTriggeredPhrase, setLastTriggeredPhrase] = useState<string | null>(null);
 
   const pendingApprovals = state?.approvals.filter((a) => a.status === "pending") ?? [];
-  const shortages = state?.job_materials.filter((jm) => jm.shortage_qty > 0) ?? [];
-  const waConn = state?.whatsapp_connections[0];
-  const enquiries = state?.enquiries ?? [];
-  const customers = state?.customers ?? [];
-  const jobs = state?.jobs ?? [];
-  const materials = state?.materials ?? [];
 
-  const readyEnquiries = enquiries.filter(
-    (e) => e.status === "awaiting_owner_followup" || e.status === "awaiting_owner_review"
-  );
+  useEffect(() => {
+    const saved = loadCompletedTourSteps();
+    setCompletedSteps(saved);
+    const firstIncompleteIdx = GUIDED_TOUR_STEPS.findIndex((s) => !saved.includes(s.id));
+    setActiveStepIndex(firstIncompleteIdx >= 0 ? firstIncompleteIdx : 0);
+  }, []);
 
-  const latestComparison = state?.quotation_comparisons
-    ? [...state.quotation_comparisons].reverse()[0]
-    : undefined;
-  const latestScores = latestComparison
-    ? (state?.supplier_scores ?? [])
-        .filter((s) => s.comparison_id === latestComparison.id)
-        .sort((a, b) => a.rank - b.rank)
-    : [];
-  const latestRfq = latestComparison
-    ? state?.rfqs.find((r) => r.id === latestComparison.rfq_id)
-    : undefined;
+  function handleToggleStep(stepId: string) {
+    setCompletedSteps((prev) => toggleTourStepCompletion(prev, stepId));
+  }
 
-  function playBriefingSpeech() {
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
-      setToast("Speech synthesis is not supported in this browser.");
-      return;
+  function handleNextStep() {
+    const currentStep = GUIDED_TOUR_STEPS[activeStepIndex];
+    let updated = completedSteps;
+    if (currentStep && !completedSteps.includes(currentStep.id)) {
+      updated = toggleTourStepCompletion(completedSteps, currentStep.id);
+      setCompletedSteps(updated);
     }
-    if (!latestComparison) return;
-    window.speechSynthesis.cancel();
-    const topScore = latestScores[0];
-    const topRow = latestComparison.normalized_rows.find(
-      (r) => r.quotation_id === topScore?.quotation_id
+
+    const nextIdx = GUIDED_TOUR_STEPS.findIndex(
+      (s, idx) => idx > activeStepIndex && !updated.includes(s.id)
     );
-    const spoken = `While you were away, ${latestComparison.normalized_rows.length} supplier quotes arrived for ${
-      latestRfq?.rfq_number ?? "your RFQ"
-    }. ${
-      topRow
-        ? `Top recommendation is ${topRow.supplier_name}, total landed rupees ${Math.round(
-            topRow.total_landed_inr
-          )}, delivery in ${topRow.lead_time_days} days.`
-        : ""
-    } Your explicit approval is required before selecting a supplier or creating a purchase order.`;
-    const utter = new SpeechSynthesisUtterance(spoken);
-    utter.lang = "en-IN";
-    window.speechSynthesis.speak(utter);
+    const fallbackIdx =
+      nextIdx >= 0
+        ? nextIdx
+        : GUIDED_TOUR_STEPS.findIndex((s) => !updated.includes(s.id));
+    const targetIdx = fallbackIdx >= 0 ? fallbackIdx : (activeStepIndex + 1) % GUIDED_TOUR_STEPS.length;
+    setActiveStepIndex(targetIdx);
+
+    const targetEl = document.getElementById(`tour-step-${GUIDED_TOUR_STEPS[targetIdx].id}`);
+    targetEl?.scrollIntoView({ behavior: "smooth", block: "center" });
   }
 
-  async function sendBriefingToWhatsApp() {
-    const res = await fetch("/api/owner/briefing", { method: "POST" });
-    const json = await res.json();
-    setToast(json.sent ? "Briefing summary dispatched to owner WhatsApp." : json.summaryText || "Prepared briefing.");
-    await refresh();
+  function handleResetTour() {
+    saveCompletedTourSteps([]);
+    setCompletedSteps([]);
+    setActiveStepIndex(0);
   }
 
-  useVoiceUiAction(
-    ["listen_briefing"],
-    () => {
-      playBriefingSpeech();
-    },
-    Boolean(state)
-  );
+  function handleStartTour() {
+    const el = document.getElementById("guided-tour");
+    el?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
 
-  async function handleQuickApprove(approvalId: string, decision: "approve" | "reject") {
-    setBusyId(approvalId);
+  function handleTapPhrase(phrase: string, stepIdToComplete?: string) {
+    setLastTriggeredPhrase(phrase);
+    if (stepIdToComplete && !completedSteps.includes(stepIdToComplete)) {
+      setCompletedSteps((prev) => toggleTourStepCompletion(prev, stepIdToComplete));
+    }
+    dispatchVoicePhrase(phrase);
+  }
+
+  async function handleCopyPhrase(id: string, phrase: string) {
     try {
-      const res = await fetch(`/api/approvals/${approvalId}/decide`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ decision, channel: "dashboard" }),
-      });
-      const json = await res.json();
-      setToast(json.result?.sideEffectSummary ?? "Decision recorded");
-      await refresh();
-    } finally {
-      setBusyId(null);
+      if (typeof navigator !== "undefined" && navigator.clipboard) {
+        await navigator.clipboard.writeText(phrase);
+      }
+      setCopiedId(id);
+      setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 1500);
+    } catch {
+      // ignore clipboard permissions
     }
   }
+
+  const completedCount = completedSteps.length;
+  const totalSteps = GUIDED_TOUR_STEPS.length;
+  const progressPct = Math.round((completedCount / totalSteps) * 100);
 
   return (
     <AppShell
       meta={meta}
-      waConnection={waConn}
+      waConnection={state?.whatsapp_connections[0]}
       pendingApprovalsCount={pendingApprovals.length}
       onResetDemo={refresh}
     >
-      <div className="space-y-6">
-        {/* Top Header & Factory Context */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-2 border-b border-slate-200">
-          <div>
-            <div className="flex items-center gap-2 text-xs font-mono text-emerald-800 bg-emerald-50 w-fit px-2.5 py-0.5 rounded-full border border-emerald-200">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              <span>FACTORY OPERATIONS COMMAND • LIVE</span>
+      <div className="space-y-8">
+        {/* 1. HERO SECTION */}
+        <section className="bg-slate-950 text-white rounded-2xl border border-slate-800 p-5 sm:p-8 shadow-sm space-y-6">
+          <div className="space-y-3 max-w-3xl">
+            <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-emerald-950/90 border border-emerald-700/50 text-emerald-300 text-[11px] font-semibold">
+              <Compass className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <span>Start Here • Judge Walkthrough Hub</span>
             </div>
-            <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-slate-900 mt-1">
-              TeakCraft Modular Furniture
+
+            <h1 className="text-2xl sm:text-4xl font-bold tracking-tight text-white leading-tight">
+              SME Anchor — talk to your factory.
             </h1>
-            <p className="text-xs text-slate-600 mt-0.5">
-              Pune MIDC • Direct WhatsApp Sales, Production BOMs, Material Shortages &amp; RFQs.
+
+            <p className="text-sm sm:text-base text-slate-300 leading-relaxed">
+              Voice-first operations for Indian MSMEs. Agents draft, owners approve.
             </p>
           </div>
 
-          <div className="flex items-center gap-2.5">
-            <Link
-              href="/demo"
-              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shadow-sm transition"
-            >
-              <PlayCircle className="w-4 h-4 text-emerald-400" />
-              <span>3-Min Demo Script</span>
-            </Link>
-          </div>
-        </div>
-
-        {/* Global Toast Notification */}
-        {toast && (
-          <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-950 text-xs flex items-center justify-between shadow-xs animate-in fade-in">
-            <span className="flex items-center gap-2 font-medium">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-              {toast}
-            </span>
-            <button onClick={() => setToast(null)} className="underline hover:no-underline font-medium">
-              Dismiss
-            </button>
-          </div>
-        )}
-
-        {/* Priority 1: Attention Required Alert Banner */}
-        {pendingApprovals.length > 0 && (
-          <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 shadow-xs">
-            <div className="flex items-start sm:items-center gap-3">
-              <div className="p-2 rounded-lg bg-amber-500 text-slate-950 shrink-0">
-                <ShieldAlert className="w-5 h-5" />
+          {/* 3-Card Stat Row */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {HERO_STATS.map((stat) => (
+              <div
+                key={stat.value}
+                className="p-4 rounded-xl bg-slate-900/90 border border-slate-800 space-y-1.5"
+              >
+                <div className="text-2xl font-bold text-emerald-400 font-mono tabular-nums">
+                  {stat.value}
+                </div>
+                <p className="text-xs text-slate-200 leading-snug font-medium">
+                  {stat.label}
+                </p>
+                <p className="text-[11px] text-slate-400 font-mono">
+                  Source: {stat.source}
+                </p>
               </div>
-              <div>
-                <div className="font-bold text-xs uppercase tracking-wider text-amber-800">
-                  Owner Action Required
-                </div>
-                <div className="text-sm font-semibold text-slate-900 mt-0.5">
-                  You have {pendingApprovals.length} pending decision{pendingApprovals.length > 1 ? "s" : ""} awaiting your authorization.
-                </div>
-                <div className="text-xs text-slate-600 mt-0.5">
-                  {pendingApprovals.map((a) => a.title).join(" • ")}
-                </div>
+            ))}
+          </div>
+
+          {/* Primary CTAs + Safety & Fallback Copy */}
+          <div className="space-y-3 pt-1">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+              <button
+                type="button"
+                onClick={handleStartTour}
+                className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition shadow-sm"
+              >
+                <Play className="w-4 h-4 fill-current shrink-0" />
+                <span>Start the 3-minute guided tour</span>
+              </button>
+
+              <Link
+                href="/demo"
+                className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white border border-slate-700 text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition"
+              >
+                <PlayCircle className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span>Run auto demo (17 steps)</span>
+              </Link>
+            </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs pt-2 border-t border-slate-800/80">
+              <div className="inline-flex items-center gap-2 text-emerald-300 font-medium">
+                <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span>Nothing is sent, ordered, or paid without your confirmation.</span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 text-slate-300">
+                <button
+                  type="button"
+                  onClick={() => dispatchOpenVoicePanel()}
+                  className="inline-flex items-center gap-1.5 text-slate-200 hover:text-white underline underline-offset-2 font-medium"
+                >
+                  <Keyboard className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>No mic? Type in the box</span>
+                </button>
+                <span className="text-slate-600">•</span>
+                <Link
+                  href="/demo"
+                  className="text-emerald-400 hover:text-emerald-300 underline underline-offset-2 font-medium"
+                >
+                  Auto demo
+                </Link>
               </div>
             </div>
-            <Link
-              href="/approvals"
-              className="px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-xs inline-flex items-center gap-1.5 shrink-0 transition"
-            >
-              <span>Review Approvals</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </Link>
           </div>
-        )}
-
-        {/* Priority 2: Owner Push-to-Talk Voice Command */}
-        <section className="bg-white rounded-2xl border border-slate-200 shadow-xs p-4 sm:p-5">
-          <OwnerVoiceBar
-            enquiries={state?.enquiries ?? []}
-            customers={state?.customers ?? []}
-            onCompleted={refresh}
-          />
         </section>
 
-        {/* Priority 3: While You Were Away — Executive Supplier Quote Briefing */}
-        {latestComparison && (
-          <section className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4 shadow-xs">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-slate-100">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
-                  <span className="p-1 rounded bg-emerald-100 text-emerald-800">
-                    <Sparkles className="w-3.5 h-3.5" />
-                  </span>
-                  <h2 className="font-bold text-sm text-slate-900">
-                    While You Were Away — Supplier Quotes Received ({latestRfq?.rfq_number ?? "RFQ"})
+        {/* 2. GUIDED TOUR (8 NUMBERED STEPS + STICKY PROGRESS BAR) */}
+        <section id="guided-tour" className="space-y-4 scroll-mt-16">
+          {/* Sticky Progress Header */}
+          <div className="sticky top-12 sm:top-14 z-20 bg-white/95 backdrop-blur-md rounded-xl border border-slate-200 p-3.5 sm:p-4 shadow-sm space-y-2.5">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+              <div className="space-y-0.5">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2 className="text-base sm:text-lg font-bold text-slate-900">
+                    3-Minute Guided Tour
                   </h2>
+                  <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 font-mono">
+                    {completedCount} / {totalSteps} done ({progressPct}%)
+                  </span>
                 </div>
-                <p className="text-xs text-slate-600 max-w-2xl">{latestComparison.summary}</p>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2 text-xs">
-                <button
-                  type="button"
-                  onClick={playBriefingSpeech}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold transition"
-                >
-                  <Volume2 className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>Listen Briefing</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={sendBriefingToWhatsApp}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 font-medium transition"
-                >
-                  <Send className="w-3 h-3 text-slate-500" />
-                  <span>Send to WA</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Mobile Quote Comparison Cards */}
-            <div className="md:hidden space-y-2.5">
-              {latestScores.map((sc) => {
-                const row = latestComparison.normalized_rows.find(
-                  (r) => r.quotation_id === sc.quotation_id
-                );
-                if (!row) return null;
-                const isTop = sc.rank === 1;
-                return (
-                  <div
-                    key={sc.id}
-                    className={`p-3 rounded-xl border text-xs space-y-1.5 ${
-                      isTop
-                        ? "bg-emerald-50/50 border-emerald-200"
-                        : "bg-slate-50/60 border-slate-200"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-slate-900 flex items-center gap-1.5 min-w-0 truncate">
-                        {isTop ? (
-                          <span className="inline-flex items-center gap-0.5 text-amber-600 font-bold shrink-0">
-                            <Award className="w-3.5 h-3.5" /> #1
-                          </span>
-                        ) : (
-                          <span className="text-slate-500 shrink-0">#{sc.rank}</span>
-                        )}
-                        <span className="truncate">{row.supplier_name}</span>
-                      </span>
-                      <span className="font-bold text-slate-900 tabular-nums shrink-0">
-                        {formatInr(row.total_landed_inr)}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between gap-2 text-[11px] text-slate-600">
-                      <span>Lead: {row.lead_time_days} days</span>
-                      {isTop && (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
-                          AI Pick (Needs Approval)
-                        </span>
-                      )}
-                    </div>
-                    {!isTop && sc.rationale && (
-                      <div className="text-[11px] text-slate-500">{sc.rationale}</div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Desktop Comparison Table */}
-            <div className="hidden md:block overflow-x-auto">
-              <table className="w-full text-xs text-left">
-                <thead className="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
-                  <tr>
-                    <th className="p-2.5 w-16 text-center">Rank</th>
-                    <th className="p-2.5 w-56">Supplier</th>
-                    <th className="p-2.5 w-32 text-right">Total Landed Cost</th>
-                    <th className="p-2.5 w-28 text-center">Lead Time</th>
-                    <th className="p-2.5 min-w-[200px]">Recommendation Analysis</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {latestScores.map((sc) => {
-                    const row = latestComparison.normalized_rows.find(
-                      (r) => r.quotation_id === sc.quotation_id
-                    );
-                    if (!row) return null;
-                    const isTop = sc.rank === 1;
-                    return (
-                      <tr key={sc.id} className={isTop ? "bg-emerald-50/40 font-medium" : ""}>
-                        <td className="p-2.5 text-center">
-                          {isTop ? (
-                            <span className="inline-flex items-center gap-1 text-amber-600 font-bold">
-                              <Award className="w-3.5 h-3.5" /> #1
-                            </span>
-                          ) : (
-                            <span className="text-slate-600">#{sc.rank}</span>
-                          )}
-                        </td>
-                        <td className="p-2.5 font-semibold text-slate-900">{row.supplier_name}</td>
-                        <td className="p-2.5 text-right font-bold text-slate-900 tabular-nums">
-                          {formatInr(row.total_landed_inr)}
-                        </td>
-                        <td className="p-2.5 text-center text-slate-700">{row.lead_time_days} days</td>
-                        <td className="p-2.5">
-                          {isTop ? (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
-                              AI Pick: Lowest Landed Cost &amp; High Reliability (Needs Approval)
-                            </span>
-                          ) : (
-                            <span className="text-slate-500 text-[11px]">{sc.rationale}</span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        )}
-
-        {/* 4-Stat Executive KPI Strip */}
-        <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <Link
-            href="/inbox"
-            className="group p-4 bg-white rounded-xl border border-slate-200 hover:border-emerald-500 transition shadow-xs flex flex-col justify-between"
-          >
-            <div>
-              <div className="flex items-center justify-between text-xs text-slate-500 font-medium">
-                <span>Customer Pipeline</span>
-                <MessageSquare className="w-4 h-4 text-slate-400 group-hover:text-emerald-600 transition" />
-              </div>
-              <div className="text-2xl font-bold text-slate-900 mt-2 tabular-nums">
-                {enquiries.length} Inquiries
-              </div>
-            </div>
-            <div className="text-[11px] text-emerald-700 font-semibold mt-3 flex items-center gap-1">
-              <span>{readyEnquiries.length} ready for follow-up</span>
-              <ChevronRight className="w-3 h-3 group-hover:translate-x-0.5 transition" />
-            </div>
-          </Link>
-
-          <Link
-            href="/jobs"
-            className="group p-4 bg-white rounded-xl border border-slate-200 hover:border-emerald-500 transition shadow-xs flex flex-col justify-between"
-          >
-            <div>
-              <div className="flex items-center justify-between text-xs text-slate-500 font-medium">
-                <span>Production Jobs</span>
-                <ClipboardList className="w-4 h-4 text-slate-400 group-hover:text-emerald-600 transition" />
-              </div>
-              <div className="text-2xl font-bold text-slate-900 mt-2 tabular-nums">
-                {jobs.length} Active Jobs
-              </div>
-            </div>
-            <div className="text-[11px] text-slate-600 mt-3 truncate font-medium">
-              {jobs[0] ? `${jobs[0].job_code} (${JOB_STATE_LABELS[jobs[0].status]})` : "No jobs"}
-            </div>
-          </Link>
-
-          <Link
-            href="/inventory"
-            className="group p-4 bg-white rounded-xl border border-slate-200 hover:border-emerald-500 transition shadow-xs flex flex-col justify-between"
-          >
-            <div>
-              <div className="flex items-center justify-between text-xs text-slate-500 font-medium">
-                <span>Inventory Shortages</span>
-                <Box className="w-4 h-4 text-slate-400 group-hover:text-emerald-600 transition" />
-              </div>
-              <div className="text-2xl font-bold text-slate-900 mt-2 tabular-nums">
-                {shortages.length > 0 ? (
-                  <span className="text-rose-600">{shortages.length} Shortages</span>
-                ) : (
-                  <span className="text-emerald-700">Healthy</span>
-                )}
-              </div>
-            </div>
-            <div className="text-[11px] text-slate-600 mt-3 font-medium">
-              {shortages.length > 0 ? "Requires RFQ replenishment" : "All BOM items in stock"}
-            </div>
-          </Link>
-
-          <Link
-            href="/approvals"
-            className="group p-4 bg-white rounded-xl border border-slate-200 hover:border-emerald-500 transition shadow-xs flex flex-col justify-between"
-          >
-            <div>
-              <div className="flex items-center justify-between text-xs text-slate-500 font-medium">
-                <span>Pending Approvals</span>
-                <ShieldCheck className="w-4 h-4 text-slate-400 group-hover:text-emerald-600 transition" />
-              </div>
-              <div className="text-2xl font-bold text-slate-900 mt-2 tabular-nums">
-                {pendingApprovals.length > 0 ? (
-                  <span className="text-amber-600">{pendingApprovals.length} Gated</span>
-                ) : (
-                  <span className="text-emerald-700">0 Pending</span>
-                )}
-              </div>
-            </div>
-            <div className="text-[11px] text-slate-600 mt-3 font-medium">
-              Human-in-the-loop control
-            </div>
-          </Link>
-        </section>
-
-        {/* 2-Column Command Grid: Leads Ready for Follow-up vs Factory Shortages */}
-        <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Left Column: Customer Inquiries Ready for Follow-up */}
-          <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4 shadow-xs">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
-                  <MessageCircle className="w-4 h-4 text-emerald-600" />
-                  Customer Leads Ready for Confirmation ({readyEnquiries.length})
-                </h3>
-                <p className="text-[11px] text-slate-500">
-                  Customers who replied with specs &amp; are awaiting owner order placement.
+                <p className="text-xs text-slate-600">
+                  Follow all 8 steps in order or tap &ldquo;Say this&rdquo; to test voice commands live.
                 </p>
               </div>
-              <Link
-                href="/inbox"
-                className="text-xs text-emerald-700 font-semibold hover:underline flex items-center gap-1"
-              >
-                <span>View All</span>
-                <ArrowRight className="w-3 h-3" />
-              </Link>
+
+              <div className="flex items-center gap-2 shrink-0">
+                {completedCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleResetTour}
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-600 inline-flex items-center gap-1"
+                    title="Reset tour checklist"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Reset</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleNextStep}
+                  className="px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition"
+                >
+                  <span>Next step</span>
+                  <ArrowRight className="w-3.5 h-3.5 text-emerald-400" />
+                </button>
+              </div>
             </div>
 
-            <div className="divide-y divide-slate-100">
-              {readyEnquiries.length === 0 ? (
-                <div className="py-8 text-center text-xs text-slate-400">
-                  No leads awaiting confirmation. Submit inquiries from the{" "}
-                  <Link href="/shop" className="text-emerald-600 underline font-medium">
-                    Storefront
-                  </Link>
-                  .
-                </div>
-              ) : (
-                readyEnquiries.slice(0, 4).map((enq) => {
-                  const cust = customers.find((c) => c.id === enq.customer_id);
-                  return (
-                    <div key={enq.id} className="py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3">
-                      <div className="min-w-0">
-                        <div className="font-semibold text-xs text-slate-900 flex flex-wrap items-center gap-2">
-                          <span>{cust?.name || "Customer"}</span>
-                          <span className="text-[10px] font-mono font-medium text-slate-400">
-                            {enq.enquiry_code}
-                          </span>
-                        </div>
-                        <div className="text-[11px] text-slate-600 mt-0.5 break-words">
-                          {enq.quantity}x {enq.product_name} • {formatInr(enq.estimated_quote_inr ?? 0)}
-                        </div>
-                        <div className="text-[10px] text-slate-400 font-mono mt-0.5">
-                          +{cust?.whatsapp_phone} • {enq.delivery_location || cust?.city || "Pune"}
-                        </div>
-                      </div>
-
-                      <Link
-                        href="/inbox"
-                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-[11px] shrink-0 w-fit"
-                      >
-                        Review &amp; Place Order
-                      </Link>
-                    </div>
-                  );
-                })
-              )}
+            <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+              <div
+                className="h-full bg-emerald-600 transition-all duration-300"
+                style={{ width: `${progressPct}%` }}
+                aria-label={`Tour progress ${progressPct}%`}
+              />
             </div>
           </div>
 
-          {/* Right Column: Material Shortages & RFQs */}
-          <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4 shadow-xs">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
-                  <Box className="w-4 h-4 text-amber-600" />
-                  Material Shortages &amp; RFQs ({shortages.length})
-                </h3>
-                <p className="text-[11px] text-slate-500">
-                  Calculated by Planning Agent against Available-to-Promise inventory.
-                </p>
-              </div>
-              <Link
-                href="/procurement"
-                className="text-xs text-emerald-700 font-semibold hover:underline flex items-center gap-1"
-              >
-                <span>Procurement Hub</span>
-                <ArrowRight className="w-3 h-3" />
-              </Link>
-            </div>
-
-            <div className="divide-y divide-slate-100">
-              {shortages.length === 0 ? (
-                <div className="py-8 text-center text-xs text-emerald-700 font-medium">
-                  ✓ All confirmed jobs have sufficient raw materials in stock.
-                </div>
-              ) : (
-                shortages.slice(0, 4).map((sh) => {
-                  const mat = materials.find((m) => m.id === sh.material_id);
-                  const job = jobs.find((j) => j.id === sh.job_id);
-                  return (
-                    <div key={sh.id} className="py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3">
-                      <div className="min-w-0">
-                        <div className="font-semibold text-xs text-slate-900 flex flex-wrap items-center gap-2">
-                          <span>{mat?.name}</span>
-                          <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-rose-100 text-rose-800 shrink-0">
-                            Shortage: {sh.shortage_qty} {mat?.unit}
+          {/* 8 Step Cards */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            {GUIDED_TOUR_STEPS.map((step, idx) => {
+              const isDone = completedSteps.includes(step.id);
+              const isCurrent = idx === activeStepIndex;
+              return (
+                <article
+                  key={step.id}
+                  id={`tour-step-${step.id}`}
+                  className={`rounded-xl border p-4 bg-white transition flex flex-col justify-between gap-3 ${
+                    isDone
+                      ? "border-emerald-300 bg-emerald-50/20"
+                      : isCurrent
+                      ? "border-slate-900 ring-1 ring-slate-900/10 shadow-sm"
+                      : "border-slate-200"
+                  }`}
+                >
+                  <div className="space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className={`h-7 w-7 rounded-lg text-xs font-bold font-mono flex items-center justify-center shrink-0 ${
+                            isDone
+                              ? "bg-emerald-600 text-white"
+                              : "bg-slate-900 text-white"
+                          }`}
+                        >
+                          {isDone ? <Check className="w-4 h-4" /> : step.number}
+                        </span>
+                        <div className="min-w-0">
+                          <h3 className="font-bold text-sm text-slate-900 truncate">
+                            {step.pageName}
+                          </h3>
+                          <span className="text-[11px] font-mono text-slate-500">
+                            {step.href}
                           </span>
-                        </div>
-                        <div className="text-[11px] text-slate-500 mt-0.5">
-                          Job: <strong>{job?.job_code}</strong> • Required: {sh.required_qty} {mat?.unit}
                         </div>
                       </div>
 
-                      <Link
-                        href="/procurement"
-                        className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold text-[11px] shrink-0 w-fit"
+                      <button
+                        type="button"
+                        onClick={() => handleToggleStep(step.id)}
+                        aria-pressed={isDone}
+                        aria-label={`Mark step ${step.number} ${step.pageName} complete`}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border inline-flex items-center gap-1 shrink-0 transition ${
+                          isDone
+                            ? "bg-emerald-100 text-emerald-800 border-emerald-300"
+                            : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
+                        }`}
                       >
-                        RFQ Broadcast
-                      </Link>
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>{isDone ? "Done" : "Mark done"}</span>
+                      </button>
                     </div>
-                  );
-                })
-              )}
+
+                    <p className="text-xs text-slate-700 leading-relaxed">
+                      {step.whatToDo}
+                    </p>
+
+                    {/* Say This EN & Tamil */}
+                    <div className="rounded-lg bg-slate-50 border border-slate-200/80 p-2.5 space-y-1.5 text-xs">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1">
+                        <Mic className="w-3 h-3 text-emerald-600" />
+                        <span>Say this</span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleTapPhrase(step.sayEnglish, step.id)}
+                          className="px-2 py-1 rounded-md bg-white hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 text-slate-900 font-medium text-[11px] text-left transition"
+                          title="Run English phrase via voice router"
+                        >
+                          EN: &ldquo;{step.sayEnglish}&rdquo;
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleTapPhrase(step.sayTamil, step.id)}
+                          lang="ta"
+                          className="px-2 py-1 rounded-md bg-white hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 text-slate-900 font-medium text-[11px] text-left transition"
+                          title="Run Tamil phrase via voice router"
+                        >
+                          தமிழ்: &ldquo;{step.sayTamil}&rdquo;
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                    <Link
+                      href={step.href}
+                      onClick={() => {
+                        if (!isDone) handleToggleStep(step.id);
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition"
+                    >
+                      <span>Open page</span>
+                      <ArrowUpRight className="w-3.5 h-3.5 text-emerald-400" />
+                    </Link>
+
+                    <button
+                      type="button"
+                      onClick={() => handleTapPhrase(step.sayEnglish, step.id)}
+                      className="text-[11px] font-semibold text-emerald-700 hover:text-emerald-900 underline underline-offset-2"
+                    >
+                      Try phrase
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* 3. VOICE CHEAT CARD */}
+        <section
+          id="voice-cheat-card"
+          className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-4"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-100 pb-3">
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="p-1.5 rounded-lg bg-emerald-100 text-emerald-800">
+                  <Sparkles className="w-4 h-4" />
+                </span>
+                <h2 className="text-base sm:text-lg font-bold text-slate-900">
+                  Voice Cheat Card
+                </h2>
+              </div>
+              <p className="text-xs text-slate-600 mt-1">
+                Tap any phrase to run it through the voice intent router (typed fallback). Write commands always stop at the confirmation card.
+              </p>
             </div>
+
+            {lastTriggeredPhrase && (
+              <div className="text-[11px] font-mono bg-emerald-50 text-emerald-800 border border-emerald-200 px-2.5 py-1 rounded-lg w-fit">
+                Sent: &ldquo;{lastTriggeredPhrase}&rdquo;
+              </div>
+            )}
+          </div>
+
+          {/* 6 Phrases Grid */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {VOICE_CHEAT_PHRASES.map((item) => (
+              <div
+                key={item.id}
+                className="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-slate-200 bg-slate-50/70 hover:border-emerald-300 transition"
+              >
+                <button
+                  type="button"
+                  onClick={() => handleTapPhrase(item.phrase)}
+                  className="flex-1 min-w-0 text-left space-y-0.5"
+                >
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span
+                      className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
+                        item.kind === "write"
+                          ? "bg-amber-100 text-amber-800"
+                          : item.kind === "confirm"
+                          ? "bg-emerald-100 text-emerald-800"
+                          : "bg-slate-200 text-slate-800"
+                      }`}
+                    >
+                      {item.kind === "write"
+                        ? "Confirm Card"
+                        : item.kind === "confirm"
+                        ? "Confirm"
+                        : "Read"}
+                    </span>
+                    <span className="text-[10px] text-slate-500">Tap to run</span>
+                  </div>
+                  <div
+                    lang={/[\u0B80-\u0BFF]/.test(item.phrase) ? "ta" : "en"}
+                    className="text-xs font-semibold text-slate-900 break-words"
+                  >
+                    {item.label}
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleCopyPhrase(item.id, item.phrase)}
+                  className="p-2 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-600 hover:text-slate-900 shrink-0"
+                  title={`Copy "${item.phrase}"`}
+                  aria-label={`Copy phrase ${item.phrase}`}
+                >
+                  {copiedId === item.id ? (
+                    <ClipboardCheck className="w-3.5 h-3.5 text-emerald-600" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              </div>
+            ))}
+          </div>
+
+          {/* Safety, Fallback, and Arrow Callouts to Bottom-Right Mic + Language Toggle */}
+          <div className="rounded-xl bg-slate-950 text-slate-200 p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs">
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-2 text-emerald-300 font-semibold">
+                <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span>Nothing is sent, ordered, or paid without your confirmation.</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-slate-300">
+                <button
+                  type="button"
+                  onClick={() => dispatchOpenVoicePanel()}
+                  className="inline-flex items-center gap-1.5 underline underline-offset-2 hover:text-white font-medium"
+                >
+                  <Keyboard className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>No mic? Type in the box</span>
+                </button>
+                <span className="text-slate-600">•</span>
+                <Link
+                  href="/demo"
+                  className="text-emerald-400 hover:text-emerald-300 underline underline-offset-2 font-medium"
+                >
+                  Open Auto Demo (17 steps)
+                </Link>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 shrink-0">
+              <Languages className="w-4 h-4 text-emerald-400 shrink-0" />
+              <span className="text-[11px] text-slate-200 font-medium">
+                Language toggle (<strong className="text-white">Auto | EN | தமிழ்</strong>) &amp; floating mic dock
+              </span>
+              <ArrowDownRight
+                className="w-4 h-4 text-emerald-400 animate-bounce shrink-0"
+                aria-hidden="true"
+              />
+            </div>
+          </div>
+        </section>
+
+        {/* 4. CAPABILITIES GRID (8 TILES) */}
+        <section className="space-y-3">
+          <div>
+            <h2 className="text-base sm:text-lg font-bold text-slate-900">
+              Platform Capabilities
+            </h2>
+            <p className="text-xs text-slate-600">
+              Jump directly into any operational module across the manufacturing lifecycle.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {CAPABILITY_TILES.map((tile) => (
+              <Link
+                key={tile.title}
+                href={tile.href}
+                className="group bg-white rounded-xl border border-slate-200 hover:border-emerald-500 p-4 flex flex-col justify-between gap-2.5 transition shadow-xs"
+              >
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="font-bold text-sm text-slate-900 group-hover:text-emerald-700 transition">
+                      {tile.title}
+                    </h3>
+                    <ArrowUpRight className="w-4 h-4 text-slate-400 group-hover:text-emerald-600 shrink-0 transition" />
+                  </div>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    {tile.description}
+                  </p>
+                </div>
+                <span className="text-[11px] font-mono text-slate-400 group-hover:text-emerald-700">
+                  {tile.href}
+                </span>
+              </Link>
+            ))}
           </div>
         </section>
       </div>

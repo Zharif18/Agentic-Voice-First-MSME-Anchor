@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -10,6 +10,7 @@ import {
   CheckSquare,
   ChevronRight,
   ClipboardList,
+  Compass,
   Factory,
   Home,
   Menu,
@@ -29,6 +30,12 @@ import {
 import { RuntimeMeta } from "@/components/useAnchorState";
 import { WhatsAppConnection } from "@/lib/types/domain";
 import { GlobalVoiceController } from "@/components/GlobalVoiceController";
+import {
+  dispatchVoicePhrase,
+  getPageGuide,
+  isPageBannerDismissed,
+  setPageBannerDismissed,
+} from "@/lib/voice/hub-guide";
 
 interface NavItem {
   href: string;
@@ -47,7 +54,7 @@ const PRIMARY_OPS: NavItem[] = [
 ];
 
 const MANAGEMENT: NavItem[] = [
-  { href: "/", label: "Executive Command", icon: Home },
+  { href: "/", label: "Start Here Guide", icon: Compass },
   { href: "/voice-test", label: "Voice STT Lab", icon: Mic },
   { href: "/jobs", label: "Production Jobs & BOM", icon: ClipboardList },
   { href: "/approvals", label: "Owner Approvals", icon: CheckSquare },
@@ -71,6 +78,18 @@ export function AppShell({
   const pathname = usePathname();
   const [resetting, setResetting] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [bannerDismissed, setBannerDismissed] = useState(true);
+
+  const pageGuide = getPageGuide(pathname);
+
+  useEffect(() => {
+    setBannerDismissed(isPageBannerDismissed(pageGuide.key));
+  }, [pageGuide.key]);
+
+  function handleDismissBanner() {
+    setBannerDismissed(true);
+    setPageBannerDismissed(pageGuide.key, true);
+  }
 
   async function handleReset() {
     setResetting(true);
@@ -269,7 +288,19 @@ export function AppShell({
           </div>
 
           {/* Right Header Actions */}
-          <div className="flex items-center gap-2 text-xs shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 text-xs shrink-0">
+            <Link
+              href="/"
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-semibold border transition-colors whitespace-nowrap ${
+                pathname === "/"
+                  ? "bg-slate-900 text-white border-slate-900"
+                  : "bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-200"
+              }`}
+              title="Return to Start Here Judge Guide"
+            >
+              <Compass className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+              <span>Guide</span>
+            </Link>
             <Link
               href="/shop"
               className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100/80 text-emerald-800 font-semibold border border-emerald-200/80 transition-colors whitespace-nowrap"
@@ -284,6 +315,35 @@ export function AppShell({
 
         {/* Page Content */}
         <main className="flex-1 min-w-0 w-full p-3 sm:p-5 md:p-8 max-w-7xl mx-auto pb-28 md:pb-12">
+          {pathname !== "/" && !bannerDismissed && (
+            <div
+              role="region"
+              aria-label="Page guide banner"
+              className="mb-4 rounded-xl bg-emerald-50/90 border border-emerald-200 px-3.5 py-2.5 text-xs text-slate-800 flex items-start sm:items-center justify-between gap-2.5"
+            >
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
+                <span className="font-semibold text-emerald-900">
+                  {pageGuide.whatItDoes}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => dispatchVoicePhrase(pageGuide.trySaying)}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white hover:bg-emerald-100 border border-emerald-300 text-emerald-900 font-semibold text-[11px] transition"
+                >
+                  <Mic className="w-3 h-3 text-emerald-600 shrink-0" />
+                  <span>Try saying: &ldquo;{pageGuide.trySaying}&rdquo;</span>
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={handleDismissBanner}
+                aria-label="Dismiss page guide"
+                className="p-1 rounded-md text-slate-500 hover:text-slate-900 hover:bg-emerald-100/80 shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
           {children}
         </main>
       </div>
@@ -424,7 +484,7 @@ export function AppShell({
           { href: "/inbox", label: "Leads", icon: MessageSquare },
           { href: "/inventory", label: "Stock", icon: Box },
           { href: "/procurement", label: "Procure", icon: ShoppingCart },
-          { href: "/", label: "Overview", icon: Home },
+          { href: "/", label: "Guide", icon: Compass },
         ].map((item) => {
           const Icon = item.icon;
           const active = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);

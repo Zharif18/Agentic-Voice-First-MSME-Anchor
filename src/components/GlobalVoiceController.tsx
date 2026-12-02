@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
 import {
   AlertTriangle,
   ArrowRight,
@@ -28,6 +29,11 @@ import {
   LiveConnectionStatus,
   LiveVoiceState,
 } from "@/lib/voice/gemini-live-client";
+import {
+  getPageGuide,
+  VOICE_OPEN_PANEL_EVENT,
+  VOICE_RUN_PHRASE_EVENT,
+} from "@/lib/voice/hub-guide";
 import { IntentParseResult, VoiceAction } from "@/lib/voice/intent-router";
 import { LiveUiEvent, ProposeActionType } from "@/lib/voice/live-schema";
 import { dispatchVoiceUiAction, PlatformUiActionName } from "@/lib/voice/ui-actions";
@@ -57,6 +63,8 @@ export function GlobalVoiceController({
   hasBottomNav?: boolean;
 }) {
   const router = useRouter();
+  const pathname = usePathname();
+  const pageGuide = getPageGuide(pathname || "/");
 
   const [activeEngine, setActiveEngine] = useState<"gemini-live" | "groq-loop">(
     voiceEngine
@@ -255,6 +263,7 @@ export function GlobalVoiceController({
     setLiveConnStatus("disconnected");
     manualEngineOverrideRef.current = true;
     setActiveEngine("groq-loop");
+    setShowTypedBox(true);
     const notice = "Switched manually to Groq voice mode.";
     setFallbackNotice(notice);
     try {
@@ -721,18 +730,55 @@ export function GlobalVoiceController({
     }
   }
 
+  const submitVoicePhraseText = useCallback(
+    (rawText: string) => {
+      const text = rawText.trim();
+      if (!text) return;
+      if (activeEngine === "gemini-live" && liveState !== "idle") {
+        liveClientRef.current?.sendTextMessage(text);
+        return;
+      }
+      if (activeEngine !== "groq-loop") {
+        manualEngineOverrideRef.current = true;
+        setActiveEngine("groq-loop");
+      }
+      setShowTypedBox(true);
+      setLastTranscript(text);
+      pushCaption({ role: "user", text, isFinal: true });
+      void processIntent(text);
+    },
+    [activeEngine, liveState, processIntent, pushCaption]
+  );
+
+  const submitVoicePhraseRef = useRef(submitVoicePhraseText);
+  submitVoicePhraseRef.current = submitVoicePhraseText;
+
+  useEffect(() => {
+    const onRunPhrase = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ phrase?: string }>).detail;
+      if (detail?.phrase) {
+        submitVoicePhraseRef.current(detail.phrase);
+      }
+    };
+    const onOpenPanel = () => {
+      manualEngineOverrideRef.current = true;
+      setActiveEngine("groq-loop");
+      setShowTypedBox(true);
+    };
+    window.addEventListener(VOICE_RUN_PHRASE_EVENT, onRunPhrase);
+    window.addEventListener(VOICE_OPEN_PANEL_EVENT, onOpenPanel);
+    return () => {
+      window.removeEventListener(VOICE_RUN_PHRASE_EVENT, onRunPhrase);
+      window.removeEventListener(VOICE_OPEN_PANEL_EVENT, onOpenPanel);
+    };
+  }, []);
+
   function handleTypedSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!typedCommand.trim()) return;
     const text = typedCommand;
     setTypedCommand("");
-    if (activeEngine === "gemini-live" && liveState !== "idle") {
-      liveClientRef.current?.sendTextMessage(text);
-    } else {
-      setLastTranscript(text);
-      pushCaption({ role: "user", text, isFinal: true });
-      void processIntent(text);
-    }
+    submitVoicePhraseText(text);
   }
 
   function actionBadgeLabel(action: ProposeActionType): string {
@@ -921,14 +967,28 @@ export function GlobalVoiceController({
 
             <div className="bg-slate-950/95 backdrop-blur-md p-1.5 rounded-full border border-slate-800 shadow-2xl flex items-center gap-1.5">
               {liveState === "idle" && (
-                <button
-                  type="button"
-                  onClick={switchToGroqManual}
-                  className="px-2.5 py-1 rounded-full text-[11px] font-medium text-slate-300 hover:text-white hover:bg-slate-800 transition"
-                  title="Switch to Groq Voice (Push/Tap-to-talk)"
-                >
-                  Use Groq
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      manualEngineOverrideRef.current = true;
+                      setActiveEngine("groq-loop");
+                      setShowTypedBox(true);
+                    }}
+                    className="px-2.5 py-1 rounded-full text-[11px] font-medium text-emerald-300 hover:text-white hover:bg-slate-800 transition"
+                    title="No mic? Type in the box & see suggested commands"
+                  >
+                    Type / Chips
+                  </button>
+                  <button
+                    type="button"
+                    onClick={switchToGroqManual}
+                    className="px-2.5 py-1 rounded-full text-[11px] font-medium text-slate-300 hover:text-white hover:bg-slate-800 transition"
+                    title="Switch to Groq Voice (Push/Tap-to-talk)"
+                  >
+                    Use Groq
+                  </button>
+                </>
               )}
 
               {liveState !== "idle" && (
@@ -1138,25 +1198,53 @@ export function GlobalVoiceController({
             )}
 
             {showTypedBox && (
-              <form
-                onSubmit={handleTypedSubmit}
-                className="bg-slate-950 p-2 rounded-2xl border border-slate-800 shadow-2xl w-full flex items-center gap-2"
-              >
-                <input
-                  type="text"
-                  value={typedCommand}
-                  onChange={(e) => setTypedCommand(e.target.value)}
-                  placeholder="Type command (e.g. 'Confirm order for Shyamalan', 'Show stock')..."
-                  className="flex-1 px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-white text-xs placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                />
-                <button
-                  type="submit"
-                  disabled={!typedCommand.trim() || processing}
-                  className="p-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold disabled:opacity-40 transition"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                </button>
-              </form>
+              <div className="bg-slate-950 p-2.5 rounded-2xl border border-slate-800 shadow-2xl w-full space-y-2">
+                {/* 3 context-aware suggested phrase chips for current page */}
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[10px] text-slate-400 px-0.5">
+                    <span className="uppercase tracking-wider font-semibold">
+                      Try on {pageGuide.title}
+                    </span>
+                    <Link
+                      href="/demo"
+                      className="text-emerald-400 hover:text-emerald-300 underline"
+                    >
+                      Auto demo
+                    </Link>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {pageGuide.suggestedPhrases.map((phrase) => (
+                      <button
+                        key={phrase}
+                        type="button"
+                        disabled={processing}
+                        onClick={() => submitVoicePhraseText(phrase)}
+                        className="px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-emerald-300 hover:text-white text-[11px] font-medium transition disabled:opacity-50"
+                      >
+                        {phrase}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <form onSubmit={handleTypedSubmit} className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={typedCommand}
+                    onChange={(e) => setTypedCommand(e.target.value)}
+                    placeholder="No mic? Type in the box (e.g. 'Show leads')..."
+                    className="flex-1 px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-white text-xs placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!typedCommand.trim() || processing}
+                    className="p-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold disabled:opacity-40 transition"
+                    aria-label="Send typed command"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                  </button>
+                </form>
+              </div>
             )}
 
             <div className="bg-slate-950/95 backdrop-blur-md p-1.5 sm:p-2 rounded-2xl sm:rounded-full border border-slate-800 shadow-2xl flex flex-wrap sm:flex-nowrap items-center justify-end gap-1 sm:gap-1.5 max-w-full">

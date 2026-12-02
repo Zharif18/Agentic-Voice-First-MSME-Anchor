@@ -60,9 +60,12 @@ Mic -> VAD -> Sarvam STT -> Gemini Live (tools) -> Approval gate -> Action -> Au
 *Multilingual Voice Benchmark & STT Lab (`/voice-test`) with `Auto`, `en`, and `ta` decoding comparison and Tanglish/Tamil intent test phrases.*
 
 ![Floating Voice and Live Captions](docs/screenshots/voice-floating-captions.png)
-*Executive dashboard (`/`) showing the bottom-right floating voice bar (`Auto | EN | தமிழ்`), active Sarvam STT transcript card, and bottom live captions.*
+*Start Here hub (`/`) with the Voice Cheat Card, 3 context-aware phrase chips, and the single confirmation gate triggered by `"Confirm order for Shyamalan"`.*
 
 ## 5. Additional Operations & Governance Screens
+
+![Start Here Judge Hub](docs/screenshots/start-here-hub.png)
+*Default `"Start here"` judge landing page (`/`) featuring hero stats, guided tour checklist, safety notice, and persistent `Guide` chip.*
 
 ![Login](docs/screenshots/login.png)
 *Supabase Auth owner login (`/login`) with one-click Demo Mode entry.*
@@ -123,7 +126,8 @@ Open `http://localhost:3000`.
 | 9 | `/approvals` | Pending approvals with Approve/Revise/Reject | [`docs/screenshots/approvals.png`](docs/screenshots/approvals.png) |
 | 10 | `/audit` | Immutable audit events & WhatsApp wire log | [`docs/screenshots/audit.png`](docs/screenshots/audit.png) |
 | 11 | `/voice-test` | Auto / EN / தமிழ் STT benchmark & intent lab | [`docs/screenshots/voice-test.png`](docs/screenshots/voice-test.png) |
-| 12 | `/` | Floating voice button (bottom-right) & live captions | [`docs/screenshots/voice-floating-captions.png`](docs/screenshots/voice-floating-captions.png) |
+| 12 | `/` | Start Here judge hub, tour & capabilities | [`docs/screenshots/start-here-hub.png`](docs/screenshots/start-here-hub.png) |
+| 13 | `/` | Floating voice bar, chips & confirm gate | [`docs/screenshots/voice-floating-captions.png`](docs/screenshots/voice-floating-captions.png) |
 
 ## 7. Environment variables
 
@@ -147,9 +151,9 @@ Follow the [3-minute demo flow](docs/DEMO_SCRIPT.md): **WhatsApp intake (`/inbox
 
 Verified on current codebase (`tests/*.test.ts`, `tsc`, `next build`):
 
-- `npm test` — **66/66 tests passed** across **5 test files** (`tests/baileys.test.ts` 10, `tests/storefront-voice.test.ts` 8, `tests/core.test.ts` 11, `tests/gemini-live-voice.test.ts` 12, `tests/voice-interface.test.ts` 25)
+- `npm test` — **70/70 tests passed** across **6 test files** (`tests/start-here-hub.test.ts` 4, `tests/baileys.test.ts` 10, `tests/storefront-voice.test.ts` 8, `tests/core.test.ts` 11, `tests/gemini-live-voice.test.ts` 12, `tests/voice-interface.test.ts` 25)
 - `npm run typecheck` — **0 TypeScript errors** (`tsc --noEmit`)
-- `npm run build` — **Passed** (`next build` Next.js 15.5.29, `26/26` static pages generated, 40 app/API routes)
+- `npm run build` — **Passed** (`next build` Next.js 15.5.29, `27/27` static pages generated, 41 app/API routes)
 
 ## 10. Known limitations
 
