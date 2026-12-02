@@ -103,13 +103,20 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Or run everything in one command with Docker (no `.env` or API keys required):
+Or run everything with Docker (no `.env` or API keys required). From the project
+folder, use this single command:
 
-```bash
+```powershell
 docker compose up --build
 ```
 
-Open `http://localhost:3000`.
+Compose builds the app and automatically pulls the `node:22-slim` base image if
+needed; you do not need to run `docker pull` separately. Open
+`http://localhost:3000` and leave the terminal running while you use the app.
+
+Press **Ctrl+C** in that terminal to stop the app. Alternatively, run
+`docker compose down` from the project folder. To start it again, use
+`docker compose up`; add `--build` when you want to rebuild the image.
 
 ## Screenshot Index (Pages 1–12)
 
